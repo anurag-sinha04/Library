@@ -1,13 +1,30 @@
-// Built-in E-Reader, Picture-PDF Viewer, PDF Download, Audiobook TTS Player & AI Reading Companion
-import { $, toast, analyzeChapterText, safeImgUrl } from "./utils.js";
+// Built-in E-Reader, Native PDF Renderer, PDF Download, Audiobook TTS & AI Reading Companion
+import { $, toast, analyzeChapterText } from "./utils.js";
 
 const SIZES = ["sz-sm", "sz-md", "sz-lg", "sz-xl"];
+const PDF_SCALES = [1.0, 1.35, 1.7, 2.1];
 let sizeIdx = 1;
 let chapters = [];
-let pageImages = [];
+let pdfDoc = null;
+let pdfTotalPages = 0;
 let chapterIdx = 0;
 let currentBook = null;
 let onProgressSave = null;
+let pdfjsReady = null;
+
+function loadPdfJs() {
+  return pdfjsReady || (pdfjsReady = new Promise((res, rej) => {
+    if (window.pdfjsLib) return res(window.pdfjsLib);
+    const s = document.createElement("script");
+    s.src = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js";
+    s.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      res(window.pdfjsLib);
+    };
+    s.onerror = () => rej(new Error("pdf.js failed to load"));
+    document.head.append(s);
+  }));
+}
 
 function splitIntoChapters(book) {
   const raw = (book.digitalText || "").trim();
@@ -22,34 +39,38 @@ function splitIntoChapters(book) {
   return parts.length ? parts : [baseText];
 }
 
-function renderChapter() {
+async function renderChapter() {
   const page = $("#rdrText");
-  const total = pageImages.length || chapters.length;
+  const isPdf = Boolean(pdfDoc);
+  const total = isPdf ? pdfTotalPages : chapters.length;
 
-  if (pageImages.length) {
-    const img = document.createElement("img");
-    img.src = safeImgUrl(pageImages[chapterIdx]);
-    img.alt = `${currentBook.title} — Page ${chapterIdx + 1}`;
-    img.style.maxWidth = "100%";
-    img.style.height = "auto";
-    img.style.display = "block";
-    img.style.margin = "0 auto";
-    img.style.borderRadius = "8px";
-    page.replaceChildren(img);
+  if (isPdf) {
+    const pdfPage = await pdfDoc.getPage(chapterIdx + 1);
+    const viewport = pdfPage.getViewport({ scale: PDF_SCALES[sizeIdx] || 1.35 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    canvas.style.maxWidth = "100%";
+    canvas.style.height = "auto";
+    canvas.style.display = "block";
+    canvas.style.margin = "0 auto";
+    canvas.style.borderRadius = "8px";
+    await pdfPage.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    page.replaceChildren(canvas);
   } else {
     page.textContent = chapters[chapterIdx] || "";
   }
 
   page.scrollTop = 0;
   const pct = Math.round(((chapterIdx + 1) / total) * 100);
-  const unit = pageImages.length ? "Page" : "Section";
+  const unit = isPdf ? "Page" : "Section";
   $("#rdrMeta").textContent = `by ${currentBook.author} · ${unit} ${chapterIdx + 1} of ${total}`;
   $("#rdrPageIndicator").textContent = `${unit} ${chapterIdx + 1} of ${total}`;
   $("#rdrProgressLabel").textContent = `${pct}% read`;
   $("#rdrPrev").disabled = chapterIdx === 0;
   $("#rdrNext").disabled = chapterIdx >= total - 1;
-  $("#aiOutput").textContent = pageImages.length
-    ? "Viewing an image-based PDF page."
+  $("#aiOutput").textContent = isPdf
+    ? "Viewing original PDF document."
     : "Click a button above or ask a question about this section.";
   if (onProgressSave) onProgressSave(currentBook.id, pct);
 }
@@ -59,25 +80,37 @@ function stopSpeech() {
   $("#ttsPlay").textContent = "▶ Listen";
 }
 
-export function openReader(book, savedPct = 0, saveCallback = null) {
+export async function openReader(book, savedPct = 0, saveCallback = null) {
   stopSpeech();
   currentBook = book;
   onProgressSave = saveCallback;
+  pdfDoc = null;
+  pdfTotalPages = 0;
+
+  $("#rdrTitle").textContent = book.title;
+  $("#rdrText").textContent = "Loading...";
+  $("#readerDlg").showModal();
+
+  const rawPdf = window.__osResolvePdf ? await window.__osResolvePdf(book) : (book.pdfUrl || book.pdfDataUrl);
+  if (rawPdf) {
+    try {
+      const lib = await loadPdfJs();
+      pdfDoc = await lib.getDocument(rawPdf).promise;
+      pdfTotalPages = pdfDoc.numPages;
+      chapterIdx = Math.min(pdfTotalPages - 1, Math.max(0, Math.floor((savedPct / 100) * pdfTotalPages)));
+      await renderChapter();
+      return;
+    } catch (err) {
+      console.error(err);
+      toast("Could not render PDF inline — use Download PDF.");
+    }
+  }
 
   const cached = localStorage.getItem(`libroloop_offline_${book.id}`);
   const effectiveBook = cached ? { ...book, digitalText: cached } : book;
-  pageImages = Array.isArray(effectiveBook.pageImages) ? effectiveBook.pageImages.filter(Boolean) : [];
-  chapters = pageImages.length ? [] : splitIntoChapters(effectiveBook);
-
-  const total = pageImages.length || chapters.length;
-  chapterIdx = Math.min(
-    total - 1,
-    Math.max(0, Math.floor((savedPct / 100) * total))
-  );
-
-  $("#rdrTitle").textContent = book.title;
-  renderChapter();
-  $("#readerDlg").showModal();
+  chapters = splitIntoChapters(effectiveBook);
+  chapterIdx = Math.min(chapters.length - 1, Math.max(0, Math.floor((savedPct / 100) * chapters.length)));
+  await renderChapter();
 }
 
 export function initReaderControls() {
@@ -101,11 +134,13 @@ export function initReaderControls() {
     page.classList.remove(SIZES[sizeIdx]);
     sizeIdx = Math.min(SIZES.length - 1, sizeIdx + 1);
     page.classList.add(SIZES[sizeIdx]);
+    if (pdfDoc) renderChapter();
   };
   $("#rdrFontDown").onclick = () => {
     page.classList.remove(SIZES[sizeIdx]);
     sizeIdx = Math.max(0, sizeIdx - 1);
     page.classList.add(SIZES[sizeIdx]);
+    if (pdfDoc) renderChapter();
   };
   $("#rdrDyslexia").onclick = () => {
     page.classList.toggle("dyslexic");
@@ -119,17 +154,17 @@ export function initReaderControls() {
     if (chapterIdx > 0) { stopSpeech(); chapterIdx--; renderChapter(); }
   };
   $("#rdrNext").onclick = () => {
-    const total = pageImages.length || chapters.length;
+    const total = pdfDoc ? pdfTotalPages : chapters.length;
     if (chapterIdx < total - 1) { stopSpeech(); chapterIdx++; renderChapter(); }
   };
   $("#rdrBookmark").onclick = () => {
     if (!currentBook) return;
     localStorage.setItem(`libroloop_bm_${currentBook.id}`, String(chapterIdx));
-    toast(`Bookmarked ${pageImages.length ? "Page" : "Section"} ${chapterIdx + 1}`);
+    toast(`Bookmarked ${pdfDoc ? "Page" : "Section"} ${chapterIdx + 1}`);
   };
   $("#rdrOffline").onclick = () => {
     if (!currentBook) return;
-    if (pageImages.length) return toast("Use Download PDF to save image PDFs.");
+    if (pdfDoc) return toast("Use Download PDF to save PDF files.");
     localStorage.setItem(`libroloop_offline_${currentBook.id}`, chapters.join("\n"));
     toast("Saved for offline reading");
   };
@@ -139,7 +174,7 @@ export function initReaderControls() {
   };
 
   $("#ttsPlay").onclick = () => {
-    if (pageImages.length) return toast("Audio playback is available for text books.");
+    if (pdfDoc) return toast("Audio playback is available for text books.");
     if (!("speechSynthesis" in window)) return toast("Text-to-speech not supported in this browser.");
     if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
       window.speechSynthesis.pause();
@@ -160,16 +195,16 @@ export function initReaderControls() {
   $("#ttsStop").onclick = stopSpeech;
 
   $("#aiSumBtn").onclick = () => {
-    if (pageImages.length) return;
+    if (pdfDoc) return;
     $("#aiOutput").textContent = analyzeChapterText(chapters[chapterIdx], "summary");
   };
   $("#aiThemesBtn").onclick = () => {
-    if (pageImages.length) return;
+    if (pdfDoc) return;
     $("#aiOutput").textContent = analyzeChapterText(chapters[chapterIdx], "themes");
   };
   $("#aiAskForm").addEventListener("submit", e => {
     e.preventDefault();
-    if (pageImages.length) return;
+    if (pdfDoc) return;
     const q = $("#aiQuestion").value.trim();
     if (!q) return;
     $("#aiOutput").textContent = analyzeChapterText(chapters[chapterIdx], "qa", q);

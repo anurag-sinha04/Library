@@ -1,4 +1,4 @@
-// OpenShelf main app: Digital Library, Direct Read/Download, E-Reader, P2P Exchange & Admin
+// OpenShelf main app: Digital Library, Direct Cloudinary PDF Read/Download, E-Reader, P2P Exchange & Admin
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, setPersistence, browserLocalPersistence, GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, runTransaction, serverTimestamp, arrayUnion, arrayRemove, increment } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -7,6 +7,9 @@ import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDa
 import { openReader, initReaderControls } from "./reader.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
 import { initAmbientGraphics } from "./graphics.js";
+
+const CLOUDINARY_CLOUD_NAME = "lxpri716";
+const CLOUDINARY_UPLOAD_PRESET = "openshelf_pdf";
 
 let liveMod = null;
 const live = () => liveMod || (liveMod = import("./live.js").catch(() => null));
@@ -17,7 +20,7 @@ let books = [], swaps = [], clubs = [], loans = [], reports = [], allActiveLoans
 let unsubs = [], chatUnsub = null, reviewUnsub = null;
 let userCoords = null, activeChatSwap = null, ratingTarget = null;
 let pendingSwapPhotos = [];
-let pendingPageImages = [];
+let pendingPdfFile = null;
 let adminCoverDataUrl = "";
 let mapViewOpen = false;
 let quickFilter = "all";
@@ -387,52 +390,66 @@ function renderRecommendations() {
   $("#forYouGrid").replaceChildren(...recs.map(bookCard));
 }
 
-// ---------- PDF Download Helper ----------
+// ---------- Cloudinary PDF Resolver & Direct Download ----------
+async function resolvePdfDataUrl(b) {
+  return b.pdfUrl || b.pdfDataUrl || "";
+}
+window.__osResolvePdf = resolvePdfDataUrl;
+
 async function downloadBook(b) {
   const filename = (b.title || "book").replace(/[^a-z0-9_\- ]/gi, "").trim() || "book";
+  const rawPdf = await resolvePdfDataUrl(b);
+  if (rawPdf) {
+    toast("Downloading PDF...");
+    try {
+      const res = await fetch(rawPdf);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${filename}.pdf`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast("PDF downloaded");
+      return;
+    } catch {
+      window.open(rawPdf, "_blank", "noopener");
+      return;
+    }
+  }
+
   toast("Preparing PDF...");
   try {
     const { jsPDF } = await loadScript("https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js", "jspdf");
     const pdf = new jsPDF({ unit: "pt", format: "a4" });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
+    const margin = 48;
+    const maxW = pageW - margin * 2;
+    pdf.setFontSize(18);
+    const titleLines = pdf.splitTextToSize(b.title || "Untitled", maxW);
+    pdf.text(titleLines, margin, 64);
+    let y = 64 + titleLines.length * 22;
 
-    if (Array.isArray(b.pageImages) && b.pageImages.length) {
-      b.pageImages.forEach((src, idx) => {
-        if (idx > 0) pdf.addPage();
-        const props = pdf.getImageProperties(src);
-        const ratio = Math.min((pageW - 40) / props.width, (pageH - 40) / props.height);
-        const w = props.width * ratio;
-        const h = props.height * ratio;
-        pdf.addImage(src, "JPEG", (pageW - w) / 2, (pageH - h) / 2, w, h);
-      });
-    } else {
-      const margin = 48;
-      const maxW = pageW - margin * 2;
-      pdf.setFontSize(18);
-      const titleLines = pdf.splitTextToSize(b.title || "Untitled", maxW);
-      pdf.text(titleLines, margin, 64);
-      let y = 64 + titleLines.length * 22;
-
-      if (b.author) {
-        pdf.setFontSize(12);
-        pdf.text(`by ${b.author}`, margin, y);
-        y += 28;
-      }
-
-      pdf.setFontSize(11);
-      const body = (b.digitalText || b.synopsis || "").trim() || `${b.title} by ${b.author}`;
-      const lines = pdf.splitTextToSize(body, maxW);
-      for (const line of lines) {
-        if (y > pageH - margin) {
-          pdf.addPage();
-          y = margin;
-        }
-        pdf.text(line, margin, y);
-        y += 16;
-      }
+    if (b.author) {
+      pdf.setFontSize(12);
+      pdf.text(`by ${b.author}`, margin, y);
+      y += 28;
     }
 
+    pdf.setFontSize(11);
+    const body = (b.digitalText || b.synopsis || "").trim() || `${b.title} by ${b.author}`;
+    const lines = pdf.splitTextToSize(body, maxW);
+    for (const line of lines) {
+      if (y > pageH - margin) {
+        pdf.addPage();
+        y = margin;
+      }
+      pdf.text(line, margin, y);
+      y += 16;
+    }
     pdf.save(`${filename}.pdf`);
     toast("PDF downloaded");
   } catch (err) {
@@ -443,19 +460,19 @@ async function downloadBook(b) {
     a.download = `${filename}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
-    toast("Downloaded as TXT");
   }
 }
 window.__osDownloadBook = downloadBook;
 
-// ---------- Library Catalog (Direct Read & Download — No Borrowing for Uploaded Books) ----------
+// ---------- Library Catalog (Direct Read & Download — No Borrowing) ----------
 function bookCard(b) {
   const c = el("article", "card");
   const cv = el("div", "cover");
   cv.style.backgroundColor = colorFor(b.title);
   const safeCover = safeImgUrl(b.coverUrl);
   if (safeCover) cv.style.backgroundImage = `linear-gradient(to top, rgba(0,0,0,.78), rgba(0,0,0,.15)), url("${safeCover}")`;
-  cv.append(el("span", "", b.title), el("span", "cover-badge", b.language || "English"));
+  const hasPdf = Boolean(b.pdfUrl || b.pdfDataUrl);
+  cv.append(el("span", "", b.title), el("span", "cover-badge", hasPdf ? "PDF" : (b.language || "English")));
 
   const body = el("div", "body");
   body.append(
@@ -465,7 +482,7 @@ function bookCard(b) {
   );
 
   const row = el("div", "row");
-  const isDirectDigital = Boolean(b.unlimited || b.format === "E-Book" || b.digitalText || (b.pageImages && b.pageImages.length));
+  const isDirectDigital = Boolean(b.unlimited || b.format === "E-Book" || hasPdf || b.digitalText);
   const out = !isDirectDigital && b.available < 1;
   row.append(el("span", "tag " + (out ? "rd" : "ok"), out ? "Waitlist" : isDirectDigital ? "Free to read" : `${b.available}/${b.copies} free`));
 
@@ -773,7 +790,7 @@ async function setShelfStatus(bookId, val) {
   toast(`Marked as ${val}`);
 }
 
-// ---------- Simplified P2P Book Exchange (Optional Photo + Optional Location) ----------
+// ---------- Simplified P2P Book Exchange ----------
 $("#geoBtn").onclick = () => {
   if (!navigator.geolocation) return toast("Geolocation not supported.");
   navigator.geolocation.getCurrentPosition(
@@ -1425,7 +1442,7 @@ async function reportItem(targetType, targetId, targetTitle) {
   toast("Reported");
 }
 
-// ---------- Book Upload: Text PDF, Picture PDF, EPUB & TXT ----------
+// ---------- Book Upload: Cloudinary Original PDF + EPUB/TXT ----------
 $("#adminCoverFile").addEventListener("change", async e => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -1434,22 +1451,6 @@ $("#adminCoverFile").addEventListener("change", async e => {
 });
 
 const MAX_TEXT = 240000;
-const MAX_IMAGE_BYTES = 700000;
-let pdfjsReady = null;
-
-function loadPdfJs() {
-  return pdfjsReady || (pdfjsReady = new Promise((res, rej) => {
-    if (window.pdfjsLib) return res(window.pdfjsLib);
-    const s = document.createElement("script");
-    s.src = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js";
-    s.onload = () => {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
-      res(window.pdfjsLib);
-    };
-    s.onerror = () => rej(new Error("pdf.js failed to load"));
-    document.head.append(s);
-  }));
-}
 
 function loadScript(src, globalName) {
   return new Promise((res, rej) => {
@@ -1462,38 +1463,24 @@ function loadScript(src, globalName) {
   });
 }
 
-async function pdfToContent(file, onStatus) {
-  const lib = await loadPdfJs();
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
-  let text = "";
-  for (let i = 1; i <= pdf.numPages && text.length < MAX_TEXT; i++) {
-    const tc = await (await pdf.getPage(i)).getTextContent();
-    text += tc.items.map(t => t.str).join(" ") + "\n\n";
-    onStatus(`Reading PDF... page ${i}/${pdf.numPages}`);
+async function uploadPdfToCloudinary(file) {
+  if (!CLOUDINARY_CLOUD_NAME || CLOUDINARY_CLOUD_NAME === "YOUR_CLOUD_NAME") {
+    throw new Error("Set CLOUDINARY_CLOUD_NAME in js/app.js first.");
   }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+  fd.append("folder", "openshelf_books");
 
-  const pageImages = [];
-  if (text.trim().length < 50) {
-    let totalBytes = 0;
-    for (let i = 1; i <= pdf.numPages; i++) {
-      onStatus(`Preparing PDF pages... ${i}/${pdf.numPages}`);
-      const page = await pdf.getPage(i);
-      const baseViewport = page.getViewport({ scale: 1 });
-      const scale = Math.min(1.4, 900 / Math.max(baseViewport.width, baseViewport.height));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-      if (totalBytes + dataUrl.length > MAX_IMAGE_BYTES) break;
-      pageImages.push(dataUrl);
-      totalBytes += dataUrl.length;
-    }
-    text = `[Image PDF: ${file.name} (${pageImages.length} of ${pdf.numPages} pages loaded)]`;
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/raw/upload`,
+    { method: "POST", body: fd }
+  );
+  const data = await res.json();
+  if (!res.ok || !data.secure_url) {
+    throw new Error(data.error?.message || "Cloudinary upload failed");
   }
-
-  return { text, pageImages };
+  return data.secure_url;
 }
 
 async function epubToText(file, onPage) {
@@ -1521,33 +1508,30 @@ $("#adminTextFile").addEventListener("change", async e => {
   const file = e.target.files?.[0];
   if (!file) return;
   const status = $("#adminFileStatus"), form = $("#bookForm").elements;
-  pendingPageImages = [];
+  pendingPdfFile = null;
   try {
-    let text = "";
     if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
-      if (file.size > 30 * 1024 * 1024) return toast("PDF is too large (max 30 MB).");
-      status.textContent = "Loading PDF...";
-      const res = await pdfToContent(file, msg => { status.textContent = msg; });
-      text = res.text;
-      pendingPageImages = res.pageImages;
-      status.textContent = pendingPageImages.length
-        ? `${file.name} ready (${pendingPageImages.length} page image${pendingPageImages.length > 1 ? "s" : ""})`
-        : `${file.name} ready (${text.length.toLocaleString()} characters)`;
+      if (file.size > 10 * 1024 * 1024) return toast("PDF is too large (max 10 MB on Cloudinary free plan).");
+      pendingPdfFile = file;
+      form.digitalText.value = "";
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      status.textContent = `${file.name} (${sizeMb} MB) ready — will upload original PDF as-is`;
     } else if (/\.epub$/i.test(file.name) || file.type === "application/epub+zip") {
       if (file.size > 30 * 1024 * 1024) return toast("EPUB is too large (max 30 MB).");
       status.textContent = "Reading EPUB...";
-      text = await epubToText(file, (i, n) => { status.textContent = `Reading EPUB... part ${i}/${n}`; });
+      let text = await epubToText(file, (i, n) => { status.textContent = `Reading EPUB... part ${i}/${n}`; });
       if (text.trim().length < 20) text = `[EPUB: ${file.name}]\n\nUploaded to OpenShelf.`;
-      status.textContent = `${file.name} ready (${text.length.toLocaleString()} characters)`;
+      form.digitalText.value = clean(text, MAX_TEXT);
+      status.textContent = `${file.name} ready (${form.digitalText.value.length.toLocaleString()} characters)`;
     } else {
-      text = await file.text();
-      status.textContent = `${file.name} ready (${text.length.toLocaleString()} characters)`;
+      const text = await file.text();
+      form.digitalText.value = clean(text, MAX_TEXT);
+      status.textContent = `${file.name} ready (${form.digitalText.value.length.toLocaleString()} characters)`;
     }
-    form.digitalText.value = clean(text, MAX_TEXT);
     if (!form.title.value) form.title.value = clean(file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), 120);
   } catch (err) {
     console.error(err);
-    pendingPageImages = [];
+    pendingPdfFile = null;
     status.textContent = "";
     toast("Could not read that file.");
   }
@@ -1558,47 +1542,61 @@ $("#bookForm").addEventListener("submit", async e => {
   if (!user) return openAuth();
   const f = new FormData(e.target);
   const text = clean(f.get("digitalText"), MAX_TEXT);
-  if (!text && !pendingPageImages.length) return toast("Please choose a PDF, EPUB or TXT file first.");
-  const bookObj = {
-    title: clean(f.get("title"), 120),
-    author: clean(f.get("author"), 80),
-    genre: clean(f.get("genre"), 40),
-    language: "English",
-    format: "E-Book",
-    coverUrl: safeImgUrl(adminCoverDataUrl),
-    synopsis: "",
-    digitalText: text,
-    pageImages: pendingPageImages,
-    copies: 1,
-    available: 1,
-    unlimited: true,
-    addedBy: user.uid,
-    addedByName: profile?.name || "Member",
-    addedByHandle: profile?.handle || "@member",
-    waitlist: [],
-    avgRating: 0,
-    reviewCount: 0,
-    createdAt: serverTimestamp()
-  };
-  const done = () => {
-    e.target.reset();
-    adminCoverDataUrl = "";
-    pendingPageImages = [];
-    $("#adminFileStatus").textContent = "";
-    toast("Book added");
-    showTab("library");
-  };
+  if (!pendingPdfFile && !text) return toast("Please choose a PDF, EPUB or TXT file first.");
+
+  const status = $("#adminFileStatus");
+  let pdfUrl = "";
+
   try {
+    if (pendingPdfFile) {
+      if (demoMode) {
+        pdfUrl = URL.createObjectURL(pendingPdfFile);
+      } else {
+        status.textContent = "Uploading PDF to Cloudinary...";
+        pdfUrl = await uploadPdfToCloudinary(pendingPdfFile);
+      }
+    }
+
+    const bookObj = {
+      title: clean(f.get("title"), 120),
+      author: clean(f.get("author"), 80),
+      genre: clean(f.get("genre"), 40),
+      language: "English",
+      format: "E-Book",
+      coverUrl: safeImgUrl(adminCoverDataUrl),
+      synopsis: "",
+      digitalText: text,
+      pdfUrl,
+      fileName: pendingPdfFile ? pendingPdfFile.name : "",
+      copies: 1,
+      available: 1,
+      unlimited: true,
+      addedBy: user.uid,
+      addedByName: profile?.name || "Member",
+      addedByHandle: profile?.handle || "@member",
+      waitlist: [],
+      avgRating: 0,
+      reviewCount: 0,
+      createdAt: serverTimestamp()
+    };
+
     if (demoMode) {
       books.unshift({ id: "b" + Date.now(), ...bookObj });
       renderAll();
     } else {
       await addDoc(collection(db, "books"), bookObj);
     }
-    done();
+
+    e.target.reset();
+    adminCoverDataUrl = "";
+    pendingPdfFile = null;
+    status.textContent = "";
+    toast("PDF uploaded");
+    showTab("library");
   } catch (err) {
     console.error(err);
-    toast("Could not upload. Check you are signed in and Firestore rules are updated.");
+    status.textContent = "";
+    toast(err.message || "Could not upload PDF.");
   }
 });
 
