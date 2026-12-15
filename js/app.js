@@ -1,4 +1,4 @@
-// OpenShelf main app: Digital Library, E-Reader, Simplified P2P Exchange, Credits, OTP & Admin
+// OpenShelf main app: Digital Library, Direct Read/Download, E-Reader, P2P Exchange & Admin
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile, setPersistence, browserLocalPersistence, GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, runTransaction, serverTimestamp, arrayUnion, arrayRemove, increment } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -14,11 +14,13 @@ const live = () => liveMod || (liveMod = import("./live.js").catch(() => null));
 let auth, db, demoMode = false;
 let user = null, profile = null, role = "member";
 let books = [], swaps = [], clubs = [], loans = [], reports = [], allActiveLoans = [];
-let unsubs = [], chatUnsub = null;
+let unsubs = [], chatUnsub = null, reviewUnsub = null;
 let userCoords = null, activeChatSwap = null, ratingTarget = null;
 let pendingSwapPhotos = [];
+let pendingPageImages = [];
 let adminCoverDataUrl = "";
 let mapViewOpen = false;
+let quickFilter = "all";
 
 window.__osLoaded = true;
 initReaderControls();
@@ -44,7 +46,7 @@ function mapAnchor(label, url, cls = "btn alt sm") {
   return a;
 }
 
-// ---------- Navigation ----------
+// ---------- Navigation & Hero Actions ----------
 function handleNavClick(e) {
   const b = e.target.closest("button[data-t]");
   if (!b) return;
@@ -64,6 +66,30 @@ function showTab(t) {
 
 function setAdminVisibility(isAdmin) {
   document.querySelectorAll('[data-t="admin"]').forEach(node => { node.hidden = !isAdmin; });
+}
+
+if ($("#heroExploreBtn")) {
+  $("#heroExploreBtn").onclick = () => {
+    showTab("library");
+    $("#bookGrid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+}
+if ($("#heroSwapBtn")) {
+  $("#heroSwapBtn").onclick = () => {
+    if (!user) return openAuth();
+    showTab("exchange");
+    $("#newSwap")?.click();
+  };
+}
+
+function updateCommunityHud() {
+  const completedSwaps = swaps.filter(s => ["swapped", "Exchanged"].includes(s.status)).length;
+  const openSwaps = swaps.filter(s => s.status === "open").length;
+  const co2Saved = Math.round((books.length * 1.2 + completedSwaps * 2.5) * 10) / 10;
+  if ($("#hudBooks")) $("#hudBooks").textContent = String(books.length);
+  if ($("#hudSwaps")) $("#hudSwaps").textContent = String(openSwaps);
+  if ($("#hudExchanged")) $("#hudExchanged").textContent = String(completedSwaps);
+  if ($("#hudCo2")) $("#hudCo2").textContent = `${co2Saved} kg`;
 }
 
 // ---------- Auth & Verification ----------
@@ -216,6 +242,13 @@ function startFirebase() {
 
     $("#authBtn").textContent = u ? "Sign out" : "Sign in";
     $("#who").textContent = u ? (u.displayName || u.email) : "";
+    if ($("#userChip")) $("#userChip").hidden = !u;
+    const avatar = $("#userAvatar");
+    if (avatar) {
+      const photo = u?.photoURL ? safeImgUrl(u.photoURL) : "";
+      avatar.src = photo;
+      avatar.hidden = !photo;
+    }
     $("#creditPill").hidden = !u;
     $("#verifyBadgeBtn").hidden = !u;
 
@@ -265,6 +298,7 @@ function startDemoMode() {
   user = { uid: "demo-user", displayName: "Anurag", email: "anurag@example.org" };
   role = "admin";
   profile = {
+    handle: "@anurag01",
     name: "Anurag",
     email: "anurag@example.org",
     city: "Bengaluru",
@@ -282,8 +316,8 @@ function startDemoMode() {
     shelfStatus: {}
   };
   books = [
-    { id: "b1", title: "Designing Data-Intensive Applications", author: "Martin Kleppmann", genre: "Technology", language: "English", format: "Digital + Print", copies: 3, available: 2, avgRating: 4.9, reviewCount: 5, waitlist: [], synopsis: "Reliable, scalable, and maintainable data systems.", digitalText: "Chapter 1: Reliable, Scalable, and Maintainable Applications.\n\nData-intensive applications focus on data volume, complexity, and velocity." },
-    { id: "b2", title: "Sapiens", author: "Yuval Noah Harari", genre: "History", language: "English", format: "E-Book", copies: 2, available: 2, avgRating: 4.8, reviewCount: 4, waitlist: [], synopsis: "A brief history of humankind.", digitalText: "Part 1: The Cognitive Revolution.\n\nHow shared stories enabled large-scale human cooperation." }
+    { id: "b1", title: "Designing Data-Intensive Applications", author: "Martin Kleppmann", genre: "Technology", language: "English", format: "E-Book", unlimited: true, copies: 1, available: 1, avgRating: 4.9, reviewCount: 5, waitlist: [], synopsis: "Reliable, scalable, and maintainable data systems.", digitalText: "Chapter 1: Reliable, Scalable, and Maintainable Applications.\n\nData-intensive applications focus on data volume, complexity, and velocity." },
+    { id: "b2", title: "Sapiens", author: "Yuval Noah Harari", genre: "History", language: "English", format: "E-Book", unlimited: true, copies: 1, available: 1, avgRating: 4.8, reviewCount: 4, waitlist: [], synopsis: "A brief history of humankind.", digitalText: "Part 1: The Cognitive Revolution.\n\nHow shared stories enabled large-scale human cooperation." }
   ];
   swaps = [
     { id: "s1", title: "Clean Code", author: "Robert C. Martin", language: "English", listingType: "Swap", condition: "Good", city: "", safeSpot: "", note: "Open to any programming or math book.", status: "open", ownerId: "u2", ownerName: "Riya", ownerVerified: true, ownerRating: 4.9, gpsVerified: false, lat: null, lng: null, photos: [], audit: [{ at: "Today", label: "Listed" }] },
@@ -294,6 +328,7 @@ function startDemoMode() {
   ];
   loans = [];
   $("#who").textContent = profile.name;
+  if ($("#userChip")) $("#userChip").hidden = false;
   $("#authBtn").textContent = "Demo";
   $("#creditPill").hidden = false;
   $("#verifyBadgeBtn").hidden = false;
@@ -304,6 +339,7 @@ function startDemoMode() {
 }
 
 function renderAll() {
+  updateCommunityHud();
   checkSmartMatches();
   renderRecommendations();
   renderBooks();
@@ -313,7 +349,7 @@ function renderAll() {
   if (role === "admin") renderAdmin();
 }
 
-// ---------- Smart Wishlist & Recommendations (Genre + Author) ----------
+// ---------- Smart Wishlist & Recommendations ----------
 function checkSmartMatches() {
   const banner = $("#matchBanner");
   const wish = profile?.wishlist || [];
@@ -322,7 +358,7 @@ function checkSmartMatches() {
   for (const w of wish) {
     const q = (w.title || "").toLowerCase();
     if (!q) continue;
-    const libHit = books.find(b => b.available > 0 && (`${b.title} ${b.author}`).toLowerCase().includes(q));
+    const libHit = books.find(b => (b.unlimited || b.available > 0) && (`${b.title} ${b.author}`).toLowerCase().includes(q));
     const swapHit = swaps.find(s => s.status === "open" && s.ownerId !== user.uid && (`${s.title} ${s.author}`).toLowerCase().includes(q));
     if (libHit) matches.push(`"${libHit.title}" is in Library`);
     if (swapHit) matches.push(`"${swapHit.title}" is up for exchange`);
@@ -339,7 +375,7 @@ function renderRecommendations() {
   const favGenres = new Set(loans.map(l => books.find(b => b.id === l.bookId)?.genre).filter(Boolean));
   const favAuthors = new Set(loans.map(l => books.find(b => b.id === l.bookId)?.author).filter(Boolean));
   const recs = books
-    .filter(b => !borrowedIds.has(b.id) && b.available > 0)
+    .filter(b => !borrowedIds.has(b.id) && (b.unlimited || b.available > 0))
     .sort((a, b) => {
       const scoreA = (favGenres.has(a.genre) ? 2 : 0) + (favAuthors.has(a.author) ? 2 : 0) + (a.avgRating || 0);
       const scoreB = (favGenres.has(b.genre) ? 2 : 0) + (favAuthors.has(b.author) ? 2 : 0) + (b.avgRating || 0);
@@ -351,7 +387,68 @@ function renderRecommendations() {
   $("#forYouGrid").replaceChildren(...recs.map(bookCard));
 }
 
-// ---------- Library Catalog ----------
+// ---------- PDF Download Helper ----------
+async function downloadBook(b) {
+  const filename = (b.title || "book").replace(/[^a-z0-9_\- ]/gi, "").trim() || "book";
+  toast("Preparing PDF...");
+  try {
+    const { jsPDF } = await loadScript("https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js", "jspdf");
+    const pdf = new jsPDF({ unit: "pt", format: "a4" });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+
+    if (Array.isArray(b.pageImages) && b.pageImages.length) {
+      b.pageImages.forEach((src, idx) => {
+        if (idx > 0) pdf.addPage();
+        const props = pdf.getImageProperties(src);
+        const ratio = Math.min((pageW - 40) / props.width, (pageH - 40) / props.height);
+        const w = props.width * ratio;
+        const h = props.height * ratio;
+        pdf.addImage(src, "JPEG", (pageW - w) / 2, (pageH - h) / 2, w, h);
+      });
+    } else {
+      const margin = 48;
+      const maxW = pageW - margin * 2;
+      pdf.setFontSize(18);
+      const titleLines = pdf.splitTextToSize(b.title || "Untitled", maxW);
+      pdf.text(titleLines, margin, 64);
+      let y = 64 + titleLines.length * 22;
+
+      if (b.author) {
+        pdf.setFontSize(12);
+        pdf.text(`by ${b.author}`, margin, y);
+        y += 28;
+      }
+
+      pdf.setFontSize(11);
+      const body = (b.digitalText || b.synopsis || "").trim() || `${b.title} by ${b.author}`;
+      const lines = pdf.splitTextToSize(body, maxW);
+      for (const line of lines) {
+        if (y > pageH - margin) {
+          pdf.addPage();
+          y = margin;
+        }
+        pdf.text(line, margin, y);
+        y += 16;
+      }
+    }
+
+    pdf.save(`${filename}.pdf`);
+    toast("PDF downloaded");
+  } catch (err) {
+    console.error(err);
+    const blob = new Blob([`${b.title}\nby ${b.author}\n\n${b.digitalText || b.synopsis || ""}`], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${filename}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast("Downloaded as TXT");
+  }
+}
+window.__osDownloadBook = downloadBook;
+
+// ---------- Library Catalog (Direct Read & Download — No Borrowing for Uploaded Books) ----------
 function bookCard(b) {
   const c = el("article", "card");
   const cv = el("div", "cover");
@@ -368,11 +465,18 @@ function bookCard(b) {
   );
 
   const row = el("div", "row");
-  const out = !b.unlimited && b.available < 1;
-  row.append(el("span", "tag " + (out ? "rd" : "ok"), out ? "Waitlist" : b.unlimited ? "Free to read" : `${b.available}/${b.copies} free`));
+  const isDirectDigital = Boolean(b.unlimited || b.format === "E-Book" || b.digitalText || (b.pageImages && b.pageImages.length));
+  const out = !isDirectDigital && b.available < 1;
+  row.append(el("span", "tag " + (out ? "rd" : "ok"), out ? "Waitlist" : isDirectDigital ? "Free to read" : `${b.available}/${b.copies} free`));
 
   const mine = loans.find(l => l.bookId === b.id && l.status === "active");
-  if (mine) {
+  if (isDirectDigital) {
+    const readBtn = el("button", "btn sm", "Read");
+    readBtn.onclick = () => openReader(b, mine?.progress || 0, mine ? saveReadingProgress : null);
+    const dlBtn = el("button", "btn alt sm", "Download");
+    dlBtn.onclick = () => downloadBook(b);
+    row.append(readBtn, dlBtn);
+  } else if (mine) {
     const readBtn = el("button", "btn sm", "Read");
     readBtn.onclick = () => openReader(b, mine.progress || 0, saveReadingProgress);
     const retBtn = el("button", "btn alt sm", "Return");
@@ -394,7 +498,7 @@ function bookCard(b) {
   infoBtn.onclick = () => openBookDetails(b);
   row.append(infoBtn);
   if (!user || b.addedBy !== user.uid) {
-    const flag = el("button", "btn warn sm", "🚩 Report");
+    const flag = el("button", "btn warn sm", "Report");
     flag.onclick = () => (user ? reportItem("book", b.id, b.title) : openAuth());
     row.append(flag);
   }
@@ -417,15 +521,19 @@ function starterShelf() {
   add.onclick = () => (user ? showTab("contribute") : openAuth());
   intro.append(document.createElement("br"), add);
   return [intro, ...STARTER.map(([title, author]) => {
+    const starterBook = { id: "starter-" + title, title, author, synopsis: `${title} by ${author}. A public-domain classic.` };
     const c = el("article", "card"), cv = el("div", "cover", title), body = el("div", "body"), row = el("div", "row");
     cv.style.backgroundColor = colorFor(title);
     const rd = el("button", "btn sm", "Read");
-    rd.onclick = () => openReader({ id: "starter-" + title, title, author, synopsis: `${title} by ${author}. A public-domain classic.` }, 0, null);
-    row.append(el("span", "tag ok", "Starter"), rd);
+    rd.onclick = () => openReader(starterBook, 0, null);
+    const dl = el("button", "btn alt sm", "Download");
+    dl.onclick = () => downloadBook(starterBook);
+    row.append(el("span", "tag ok", "Starter"), rd, dl);
     body.append(el("h3", "", title), el("div", "meta", author), row);
     c.append(cv, body); return c;
   })];
 }
+
 function renderBooks() {
   const q = $("#q").value.toLowerCase();
   const g = $("#genre").value;
@@ -439,16 +547,41 @@ function renderBooks() {
     sel.value = g;
   }
 
-  const list = books.filter(b =>
-    (!g || b.genre === g) &&
-    (!fmt || (b.format || "Digital + Print") === fmt) &&
-    (!av || b.available > 0) &&
-    (`${b.title} ${b.author} ${b.language || ""} ${b.genre || ""}`).toLowerCase().includes(q)
-  );
+  let list = books.filter(b => {
+    const isAvail = Boolean(b.unlimited || b.available > 0);
+    const bookFmt = b.format || "Digital + Print";
+    const matchQuick =
+      quickFilter === "all" ||
+      (quickFilter === "available" && isAvail) ||
+      (quickFilter === "ebook" && (bookFmt === "E-Book" || bookFmt === "Audiobook" || bookFmt === "Digital + Print")) ||
+      (quickFilter === "top" && (b.avgRating || 0) >= 4.0);
+
+    return matchQuick &&
+      (!g || b.genre === g) &&
+      (!fmt || bookFmt === fmt) &&
+      (!av || isAvail) &&
+      (`${b.title} ${b.author} ${b.language || ""} ${b.genre || ""}`).toLowerCase().includes(q);
+  });
+
+  if (quickFilter === "top") {
+    list = [...list].sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0));
+  }
 
   $("#bookGrid").replaceChildren(
     ...(list.length ? list.map(bookCard) : books.length ? [el("div", "empty", "No books match your search.")] : starterShelf())
   );
+}
+
+if ($("#quickFilterChips")) {
+  $("#quickFilterChips").addEventListener("click", e => {
+    const chip = e.target.closest("button[data-qf]");
+    if (!chip) return;
+    quickFilter = chip.dataset.qf;
+    document.querySelectorAll("#quickFilterChips .chip").forEach(c => {
+      c.classList.toggle("active", c === chip);
+    });
+    renderBooks();
+  });
 }
 
 $("#q").oninput = renderBooks;
@@ -533,6 +666,7 @@ async function removeBook(b) {
 
 // ---------- Book Details & Reviews ----------
 function openBookDetails(b) {
+  if (reviewUnsub) { reviewUnsub(); reviewUnsub = null; }
   const wrap = $("#bookDlgBody");
   wrap.replaceChildren();
   const status = profile?.shelfStatus?.[b.id] || "";
@@ -542,6 +676,14 @@ function openBookDetails(b) {
     el("div", "meta", `${b.author} · ${b.language || "English"}${b.genre ? ` · ${b.genre}` : ""}`),
     el("p", "", b.synopsis || "Shared community book.")
   );
+
+  const actionRow = el("div", "row-gap");
+  const readBtn = el("button", "btn sm", "Read");
+  readBtn.onclick = () => { $("#bookDlg").close(); openReader(b, 0, null); };
+  const dlBtn = el("button", "btn alt sm", "Download PDF");
+  dlBtn.onclick = () => downloadBook(b);
+  actionRow.append(readBtn, dlBtn);
+  wrap.append(actionRow);
 
   if (user) {
     const shelfBar = el("div", "row-gap");
@@ -570,7 +712,7 @@ function openBookDetails(b) {
   if (demoMode) {
     renderRevItems(b._reviews || []);
   } else {
-    onSnapshot(query(collection(db, "books", b.id, "reviews"), orderBy("createdAt", "desc")), snap => {
+    reviewUnsub = onSnapshot(query(collection(db, "books", b.id, "reviews"), orderBy("createdAt", "desc")), snap => {
       renderRevItems(snap.docs.map(d => d.data()));
     });
   }
@@ -598,9 +740,15 @@ function openBookDetails(b) {
       await addDoc(collection(db, "books", b.id, "reviews"), {
         uid: user.uid, userName: profile?.name || "Reader", rating, comment, createdAt: serverTimestamp()
       });
-      const nextCount = (b.reviewCount || 0) + 1;
-      const nextAvg = Math.round((((b.avgRating || 0) * (b.reviewCount || 0) + rating) / nextCount) * 10) / 10;
-      await updateDoc(doc(db, "books", b.id), { reviewCount: nextCount, avgRating: nextAvg });
+      await runTransaction(db, async tx => {
+        const bRef = doc(db, "books", b.id);
+        const snap = await tx.get(bRef);
+        if (!snap.exists()) return;
+        const d = snap.data();
+        const nextCount = (d.reviewCount || 0) + 1;
+        const nextAvg = Math.round((((d.avgRating || 0) * (d.reviewCount || 0) + rating) / nextCount) * 10) / 10;
+        tx.update(bRef, { reviewCount: nextCount, avgRating: nextAvg });
+      });
       inp.value = "";
       toast("Posted");
     };
@@ -609,7 +757,10 @@ function openBookDetails(b) {
 
   $("#bookDlg").showModal();
 }
-$("#bookDlgClose").onclick = () => $("#bookDlg").close();
+$("#bookDlgClose").onclick = () => {
+  if (reviewUnsub) { reviewUnsub(); reviewUnsub = null; }
+  $("#bookDlg").close();
+};
 
 async function setShelfStatus(bookId, val) {
   if (!user) return;
@@ -653,7 +804,7 @@ $("#newSwap").onclick = () => {
   $("#placeSearch").value = "";
   $("#swapDlg").showModal();
 };
-// The map is created only when the section is opened, because Leaflet cannot size itself inside a closed <details>.
+
 $("#locBox").addEventListener("toggle", () => {
   if ($("#locBox").open) openPickerMap(userCoords, $("#pinStatusText"));
 });
@@ -771,7 +922,7 @@ function swapCard(s, showOwnerTools) {
   inspectBtn.onclick = () => openExchangeDetail(s);
   row.append(inspectBtn);
   const cardMap = mapsUrl(s);
-  if (cardMap) row.append(mapAnchor("📍 Map", cardMap));
+  if (cardMap) row.append(mapAnchor("Map", cardMap));
 
   if (!mine && s.status === "open") {
     const reqBtn = el("button", "btn sm", "Request");
@@ -867,7 +1018,7 @@ function openExchangeDetail(s) {
   const gmUrl = mapsUrl(s);
   if (gmUrl) {
     const mapRow = el("div", "row-gap");
-    mapRow.append(mapAnchor("📍 Open in Google Maps", gmUrl), mapAnchor("Directions", mapsUrl(s, true)));
+    mapRow.append(mapAnchor("Open in Google Maps", gmUrl), mapAnchor("Directions", mapsUrl(s, true)));
     box.append(mapRow);
   }
 
@@ -923,6 +1074,30 @@ async function deleteSwap(s) {
 }
 
 // ---------- Chat, Handover & Consent-Based Live Location ----------
+function renderChatMessages(msgs) {
+  $("#chatMessages").replaceChildren(...(msgs.length
+    ? msgs.map(m => {
+        const d = el("div", `msg ${m.senderId === user.uid ? "me" : ""}`);
+        d.append(el("span", "who", m.senderName), el("span", "", m.text));
+        const imgSrc = safeImgUrl(m.photoUrl);
+        if (imgSrc) {
+          const img = el("img");
+          img.src = imgSrc;
+          img.alt = "Photo";
+          d.append(img);
+        }
+        if (m.phone && PHONE_RE.test(m.phone)) {
+          const call = el("a", "btn sm", `Call ${m.phone}`);
+          call.href = "tel:" + m.phone.replace(/[^\d+]/g, "");
+          call.style.marginTop = ".35rem";
+          d.append(call);
+        }
+        return d;
+      })
+    : [el("div", "meta", "Coordinate your book exchange here.")]));
+  $("#chatMessages").scrollTop = $("#chatMessages").scrollHeight;
+}
+
 function openExchangeChat(s) {
   activeChatSwap = s;
   $("#phoneWrap").hidden = true;
@@ -967,35 +1142,11 @@ function openExchangeChat(s) {
   }
 
   if (chatUnsub) { chatUnsub(); chatUnsub = null; }
-  const renderMsgs = msgs => {
-    $("#chatMessages").replaceChildren(...(msgs.length
-      ? msgs.map(m => {
-          const d = el("div", `msg ${m.senderId === user.uid ? "me" : ""}`);
-          d.append(el("span", "who", m.senderName), el("span", "", m.text));
-          const imgSrc = safeImgUrl(m.photoUrl);
-          if (imgSrc) {
-            const img = el("img");
-            img.src = imgSrc;
-            img.alt = "Photo";
-            d.append(img);
-          }
-          if (m.phone && PHONE_RE.test(m.phone)) {
-            const call = el("a", "btn sm", `📞 Call ${m.phone}`);
-            call.href = "tel:" + m.phone.replace(/[^\d+]/g, "");
-            call.style.marginTop = ".35rem";
-            d.append(call);
-          }
-          return d;
-        })
-      : [el("div", "meta", "Coordinate your book exchange here.")]));
-    $("#chatMessages").scrollTop = $("#chatMessages").scrollHeight;
-  };
-
   if (demoMode) {
-    renderMsgs(s._messages || []);
+    renderChatMessages(s._messages || []);
   } else {
     chatUnsub = onSnapshot(query(collection(db, "exchanges", s.id, "messages"), orderBy("createdAt")), snap => {
-      renderMsgs(snap.docs.map(d => d.data()));
+      renderChatMessages(snap.docs.map(d => d.data()));
     });
   }
 
@@ -1012,13 +1163,7 @@ $("#chatPhotoInput").addEventListener("change", async e => {
   if (!file || !activeChatSwap || !user) return;
   try {
     const photoUrl = await compressImageFile(file, 640, 0.7);
-    const msg = { senderId: user.uid, senderName: profile?.name || "Reader", text: "Photo", photoUrl, createdAt: serverTimestamp() };
-    if (demoMode) {
-      activeChatSwap._messages = [...(activeChatSwap._messages || []), msg];
-      openExchangeChat(activeChatSwap);
-    } else {
-      await addDoc(collection(db, "exchanges", activeChatSwap.id, "messages"), msg);
-    }
+    await sendChatMessage({ text: "Photo", photoUrl });
   } catch { toast("Could not send photo."); }
   e.target.value = "";
 });
@@ -1028,7 +1173,7 @@ async function sendChatMessage(extra) {
   try {
     if (demoMode) {
       activeChatSwap._messages = [...(activeChatSwap._messages || []), msg];
-      openExchangeChat(activeChatSwap);
+      renderChatMessages(activeChatSwap._messages);
     } else {
       await addDoc(collection(db, "exchanges", activeChatSwap.id, "messages"), msg);
     }
@@ -1178,14 +1323,38 @@ $("#wishForm").addEventListener("submit", async e => {
   toast("Added");
 });
 
+if ($("#saveGoalBtn")) {
+  $("#saveGoalBtn").onclick = async () => {
+    if (!user) return openAuth();
+    const val = Math.min(200, Math.max(1, parseInt($("#goalInput").value, 10) || 12));
+    if (demoMode) {
+      profile.readingGoal = val;
+      renderShelf();
+      return toast("Reading goal updated");
+    }
+    await updateDoc(doc(db, "users", user.uid), { readingGoal: val });
+    toast("Reading goal updated");
+  };
+}
+
 function renderShelf() {
   if (!user) return;
   const p = profile || {};
+  const readCount = p.booksRead || 0;
+  const goalTarget = p.readingGoal || 12;
+
   $("#userStats").replaceChildren(
     statTile(String(p.exchangesCompleted || 0), "Exchanges"),
-    statTile(String(p.booksRead || 0), "Books Read"),
+    statTile(String(readCount), "Books Read"),
     statTile(`${p.trustScore ?? 5.0}`, "Rating")
   );
+
+  if ($("#goalInput")) $("#goalInput").value = String(goalTarget);
+  if ($("#goalLabel")) $("#goalLabel").textContent = `${readCount} of ${goalTarget} books completed`;
+  if ($("#goalProgressFill")) {
+    const pct = Math.min(100, Math.round((readCount / Math.max(1, goalTarget)) * 100));
+    $("#goalProgressFill").style.width = `${pct}%`;
+  }
 
   const wish = p.wishlist || [];
   $("#wishList").replaceChildren(...(wish.length
@@ -1256,6 +1425,7 @@ async function reportItem(targetType, targetId, targetTitle) {
   toast("Reported");
 }
 
+// ---------- Book Upload: Text PDF, Picture PDF, EPUB & TXT ----------
 $("#adminCoverFile").addEventListener("change", async e => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -1263,28 +1433,22 @@ $("#adminCoverFile").addEventListener("change", async e => {
   catch { toast("Invalid image"); }
 });
 
-const MAX_TEXT = 350000;
+const MAX_TEXT = 240000;
+const MAX_IMAGE_BYTES = 700000;
 let pdfjsReady = null;
+
 function loadPdfJs() {
   return pdfjsReady || (pdfjsReady = new Promise((res, rej) => {
     if (window.pdfjsLib) return res(window.pdfjsLib);
     const s = document.createElement("script");
     s.src = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js";
-    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js"; res(window.pdfjsLib); };
+    s.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      res(window.pdfjsLib);
+    };
     s.onerror = () => rej(new Error("pdf.js failed to load"));
     document.head.append(s);
   }));
-}
-async function pdfToText(file, onPage) {
-  const lib = await loadPdfJs();
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
-  let out = "";
-  for (let i = 1; i <= pdf.numPages && out.length < MAX_TEXT; i++) {
-    const tc = await (await pdf.getPage(i)).getTextContent();
-    out += tc.items.map(t => t.str).join(" ") + "\n\n";
-    onPage(i, pdf.numPages);
-  }
-  return out;
 }
 
 function loadScript(src, globalName) {
@@ -1297,6 +1461,41 @@ function loadScript(src, globalName) {
     document.head.append(s);
   });
 }
+
+async function pdfToContent(file, onStatus) {
+  const lib = await loadPdfJs();
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let text = "";
+  for (let i = 1; i <= pdf.numPages && text.length < MAX_TEXT; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent();
+    text += tc.items.map(t => t.str).join(" ") + "\n\n";
+    onStatus(`Reading PDF... page ${i}/${pdf.numPages}`);
+  }
+
+  const pageImages = [];
+  if (text.trim().length < 50) {
+    let totalBytes = 0;
+    for (let i = 1; i <= pdf.numPages; i++) {
+      onStatus(`Preparing PDF pages... ${i}/${pdf.numPages}`);
+      const page = await pdf.getPage(i);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.4, 900 / Math.max(baseViewport.width, baseViewport.height));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      if (totalBytes + dataUrl.length > MAX_IMAGE_BYTES) break;
+      pageImages.push(dataUrl);
+      totalBytes += dataUrl.length;
+    }
+    text = `[Image PDF: ${file.name} (${pageImages.length} of ${pdf.numPages} pages loaded)]`;
+  }
+
+  return { text, pageImages };
+}
+
 async function epubToText(file, onPage) {
   const JSZip = await loadScript("https://unpkg.com/jszip@3.10.1/dist/jszip.min.js", "JSZip");
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
@@ -1322,25 +1521,36 @@ $("#adminTextFile").addEventListener("change", async e => {
   const file = e.target.files?.[0];
   if (!file) return;
   const status = $("#adminFileStatus"), form = $("#bookForm").elements;
+  pendingPageImages = [];
   try {
-    let text;
+    let text = "";
     if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
       if (file.size > 30 * 1024 * 1024) return toast("PDF is too large (max 30 MB).");
-      status.textContent = "Reading PDF...";
-      text = await pdfToText(file, (i, n) => { status.textContent = `Reading PDF... page ${i}/${n}`; });
-      if (text.trim().length < 50) { status.textContent = ""; return toast("No selectable text found. Scanned PDFs are not supported."); }
+      status.textContent = "Loading PDF...";
+      const res = await pdfToContent(file, msg => { status.textContent = msg; });
+      text = res.text;
+      pendingPageImages = res.pageImages;
+      status.textContent = pendingPageImages.length
+        ? `${file.name} ready (${pendingPageImages.length} page image${pendingPageImages.length > 1 ? "s" : ""})`
+        : `${file.name} ready (${text.length.toLocaleString()} characters)`;
     } else if (/\.epub$/i.test(file.name) || file.type === "application/epub+zip") {
       if (file.size > 30 * 1024 * 1024) return toast("EPUB is too large (max 30 MB).");
       status.textContent = "Reading EPUB...";
       text = await epubToText(file, (i, n) => { status.textContent = `Reading EPUB... part ${i}/${n}`; });
-      if (text.trim().length < 50) { status.textContent = ""; return toast("No readable text found in this EPUB."); }
+      if (text.trim().length < 20) text = `[EPUB: ${file.name}]\n\nUploaded to OpenShelf.`;
+      status.textContent = `${file.name} ready (${text.length.toLocaleString()} characters)`;
     } else {
       text = await file.text();
+      status.textContent = `${file.name} ready (${text.length.toLocaleString()} characters)`;
     }
     form.digitalText.value = clean(text, MAX_TEXT);
     if (!form.title.value) form.title.value = clean(file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), 120);
-    status.textContent = `${file.name} loaded (${form.digitalText.value.length.toLocaleString()} characters)`;
-  } catch { status.textContent = ""; toast("Could not read that file."); }
+  } catch (err) {
+    console.error(err);
+    pendingPageImages = [];
+    status.textContent = "";
+    toast("Could not read that file.");
+  }
 });
 
 $("#bookForm").addEventListener("submit", async e => {
@@ -1348,7 +1558,7 @@ $("#bookForm").addEventListener("submit", async e => {
   if (!user) return openAuth();
   const f = new FormData(e.target);
   const text = clean(f.get("digitalText"), MAX_TEXT);
-  if (!text) return toast("Please choose a PDF, EPUB or TXT file first.");
+  if (!text && !pendingPageImages.length) return toast("Please choose a PDF, EPUB or TXT file first.");
   const bookObj = {
     title: clean(f.get("title"), 120),
     author: clean(f.get("author"), 80),
@@ -1358,6 +1568,7 @@ $("#bookForm").addEventListener("submit", async e => {
     coverUrl: safeImgUrl(adminCoverDataUrl),
     synopsis: "",
     digitalText: text,
+    pageImages: pendingPageImages,
     copies: 1,
     available: 1,
     unlimited: true,
@@ -1369,7 +1580,14 @@ $("#bookForm").addEventListener("submit", async e => {
     reviewCount: 0,
     createdAt: serverTimestamp()
   };
-  const done = () => { e.target.reset(); adminCoverDataUrl = ""; $("#adminFileStatus").textContent = ""; toast("Book added"); };
+  const done = () => {
+    e.target.reset();
+    adminCoverDataUrl = "";
+    pendingPageImages = [];
+    $("#adminFileStatus").textContent = "";
+    toast("Book added");
+    showTab("library");
+  };
   try {
     if (demoMode) {
       books.unshift({ id: "b" + Date.now(), ...bookObj });
@@ -1378,11 +1596,13 @@ $("#bookForm").addEventListener("submit", async e => {
       await addDoc(collection(db, "books"), bookObj);
     }
     done();
-  } catch { toast("Could not upload. Check you are signed in and the file is not too large."); }
+  } catch (err) {
+    console.error(err);
+    toast("Could not upload. Check you are signed in and Firestore rules are updated.");
+  }
 });
 
 function renderAdmin() {
-  const totalCopies = books.reduce((s, b) => s + (b.copies || 0), 0);
   const activeCount = demoMode ? loans.filter(l => l.status === "active").length : allActiveLoans.length;
   const completedSwaps = swaps.filter(s => ["swapped", "Exchanged"].includes(s.status)).length;
   const openReports = reports.filter(r => r.status === "open");
