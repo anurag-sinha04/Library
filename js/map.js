@@ -1,5 +1,5 @@
 // Interactive Leaflet + OpenStreetMap picker & Exchange Map Explorer
-import { haversineKm, toast } from "./utils.js";
+import { haversineKm, toast, mapsUrl } from "./utils.js";
 
 const DEFAULT_CENTER = [12.9716, 77.5946]; // Bengaluru default fallback
 let pickerMap = null;
@@ -40,8 +40,8 @@ function setPickerPin(lat, lng, gpsVerified = false, statusEl = null) {
   pickerMap.setView([lat, lng], 15);
   if (statusEl) {
     statusEl.textContent = gpsVerified
-      ? `✅ GPS Location Verified (${pickedState.lat}, ${pickedState.lng})`
-      : `📍 Pin dropped at (${pickedState.lat}, ${pickedState.lng}) — click "Verify My GPS" to earn a verified location badge.`;
+      ? `GPS Location Verified (${pickedState.lat}, ${pickedState.lng})`
+      : `Pin dropped at (${pickedState.lat}, ${pickedState.lng}) — click "Verify My GPS" to earn a verified location badge.`;
   }
 }
 
@@ -58,10 +58,29 @@ export function openPickerMap(initialCoords, statusEl) {
       setPickerPin(e.latlng.lat, e.latlng.lng, false, statusEl);
     });
   }
+  // Only centre the map. A pin is dropped when the user taps the map, searches, or uses GPS,
+  // so nobody shares a location by accident.
   setTimeout(() => {
     pickerMap.invalidateSize();
-    if (initialCoords) setPickerPin(initialCoords.lat, initialCoords.lng, true, statusEl);
-  }, 120);
+    pickerMap.setView(center, initialCoords ? 14 : 13);
+  }, 150);
+}
+
+export async function searchPlace(text, statusEl) {
+  const q = String(text || "").trim();
+  if (!q) return;
+  if (statusEl) statusEl.textContent = "Searching...";
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { Accept: "application/json" } });
+    const data = await r.json();
+    if (!data[0]) {
+      if (statusEl) statusEl.textContent = "Place not found. Try a nearby landmark or tap the map.";
+      return;
+    }
+    setPickerPin(parseFloat(data[0].lat), parseFloat(data[0].lon), false, statusEl);
+  } catch {
+    toast("Place search failed. Tap the map to drop a pin instead.");
+  }
 }
 
 export function verifyPinWithGps(statusEl, onVerifiedCoords) {
@@ -79,7 +98,7 @@ export function verifyPinWithGps(statusEl, onVerifiedCoords) {
       }
       setPickerPin(lat, lng, true, statusEl);
       if (onVerifiedCoords) onVerifiedCoords({ lat, lng });
-      toast("Location verified via GPS ✓");
+      toast("Location verified via GPS ");
     },
     () => {
       if (statusEl) statusEl.textContent = "GPS permission denied — you can still tap the map to pin manually.";
@@ -122,14 +141,21 @@ export function renderExplorerMap(swaps, userCoords, onSelectSwap) {
     const title = document.createElement("strong");
     title.textContent = s.title;
     const sub = document.createElement("div");
-    sub.textContent = `${s.listingType || "Swap"} · ${s.condition}${s.gpsVerified ? " · 📍 GPS Verified" : ""}`;
+    sub.textContent = `${s.listingType || "Swap"} · ${s.condition}${s.gpsVerified ? " · GPS Verified" : ""}`;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn sm";
     btn.style.marginTop = "6px";
     btn.textContent = "Inspect & Request";
     btn.onclick = () => onSelectSwap(s);
-    wrap.append(title, sub, btn);
+    const gm = document.createElement("a");
+    gm.href = mapsUrl(s);
+    gm.target = "_blank";
+    gm.rel = "noopener";
+    gm.textContent = "Open in Google Maps";
+    gm.style.display = "block";
+    gm.style.marginTop = "6px";
+    wrap.append(title, sub, btn, gm);
     marker.bindPopup(wrap);
   }
 

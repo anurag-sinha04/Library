@@ -3,43 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>LibroLoop – Digital Public Library & Book Exchange</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://unpkg.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com wss://*.firebaseio.com https://openlibrary.org https://*.openlibrary.org https://gutendex.com https://nominatim.openstreetmap.org; frame-src https://*.firebaseapp.com https://accounts.google.com; style-src 'self' https://fonts.googleapis.com https://unpkg.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https: https://*.tile.openstreetmap.org https://unpkg.com; object-src 'none'; base-uri 'self'">
+<title>OpenShelf – Digital Public Library &amp; Book Exchange</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://unpkg.com; connect-src 'self' https://nominatim.openstreetmap.org https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com wss://*.firebaseio.com; frame-src https://*.firebaseapp.com https://accounts.google.com; style-src 'self' https://fonts.googleapis.com https://unpkg.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https: https://*.tile.openstreetmap.org https://unpkg.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/theme-lux.css">
 </head>
 <body>
-<header>
-  <div class="logo" aria-label="LibroLoop">📚 LibroLoop</div>
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
+<div class="ambient-orb orb-1" aria-hidden="true"></div>
+<div class="ambient-orb orb-2" aria-hidden="true"></div>
+
+<header class="glass-bar">
+  <div class="logo" aria-label="OpenShelf">
+    <span class="logo-dot"></span>
+    <span>OpenShelf</span>
+  </div>
   <nav role="tablist" id="nav" class="desktop-nav">
     <button role="tab" data-t="library" aria-selected="true">Library</button>
     <button role="tab" data-t="exchange" aria-selected="false">Exchange</button>
-    <button role="tab" data-t="community" aria-selected="false">Community</button>
+    <button role="tab" data-t="contribute" aria-selected="false">Add book</button>
+    <button role="tab" data-t="community" aria-selected="false">Clubs</button>
     <button role="tab" data-t="shelf" aria-selected="false">My shelf</button>
-    <button role="tab" data-t="admin" aria-selected="false" hidden>Librarian</button>
+    <button role="tab" data-t="admin" aria-selected="false" hidden>Admin</button>
   </nav>
   <div class="header-actions">
-    <span id="creditPill" class="tag am" hidden title="Loop Credits earned by lending or giving books">🪙 0</span>
-    <button type="button" id="verifyBadgeBtn" class="tag verify-pill" hidden title="Manage account verification">Unverified</button>
-    <span id="who" class="meta hide-mobile"></span>
-    <button class="btn sm" id="authBtn">Sign in</button>
+    <span id="creditPill" class="tag am" hidden title="Loop Credits">0 cr</span>
+    <button type="button" id="verifyBadgeBtn" class="tag verify-pill" hidden>Verify</button>
+    <div id="userChip" class="user-chip hide-mobile" hidden>
+      <img id="userAvatar" alt="" hidden>
+      <span id="who"></span>
+    </div>
+    <button class="btn sm glow" id="authBtn">Sign in</button>
   </div>
 </header>
 
 <main>
-  <div class="hero">
-    <h1>Borrow it. Swap it. Pass it on.</h1>
-    <p>A verified community digital library &amp; hyperlocal book exchange: read e-books and audiobooks online, or swap physical books pinned near you.</p>
-  </div>
+  <section class="hero glass-panel">
+    <div class="hero-copy">
+      <span class="eyebrow">Community Digital Library &amp; P2P Exchange</span>
+      <h1>Every neighbourhood bookshelf, connected in one live catalogue.</h1>
+      <p>Discover shared books, swap directly with nearby readers, and use consent-based live location that auto-deletes right after handover.</p>
+      <div class="hero-actions">
+        <button type="button" class="btn glow" id="heroExploreBtn">Explore Books</button>
+        <button type="button" class="btn alt" id="heroSwapBtn">+ List a Book</button>
+      </div>
+    </div>
+    <div class="hero-metrics" id="liveCommunityHud">
+      <div class="hud-card"><strong id="hudBooks">0</strong><span>Shared Books</span></div>
+      <div class="hud-card"><strong id="hudSwaps">0</strong><span>Open Swaps</span></div>
+      <div class="hud-card"><strong id="hudExchanged">0</strong><span>Handovers Done</span></div>
+      <div class="hud-card"><strong id="hudCo2">0 kg</strong><span>CO₂ Saved</span></div>
+    </div>
+  </section>
 
   <div id="cfgWarn" class="setup" hidden>
-    <strong>Firebase isn't configured yet.</strong> Add your project's web config to <code>js/firebase-config.js</code>, or explore the full app immediately in Local Demo Mode.
+    <strong>Firebase isn't configured yet.</strong> Add your config in <code>js/firebase-config.js</code> or preview immediately.
     <div class="row-gap">
-      <button type="button" class="btn" id="demoModeBtn">Launch Local Demo Mode</button>
+      <button type="button" class="btn sm glow" id="demoModeBtn">Launch Demo Mode</button>
     </div>
   </div>
 
@@ -52,8 +77,15 @@
       <div class="grid compact" id="forYouGrid"></div>
     </div>
 
+    <div class="chip-row" id="quickFilterChips">
+      <button type="button" class="chip active" data-qf="all">All Books</button>
+      <button type="button" class="chip" data-qf="available">Available Now</button>
+      <button type="button" class="chip" data-qf="ebook">E-Books &amp; Audio</button>
+      <button type="button" class="chip" data-qf="top">Top Rated</button>
+    </div>
+
     <div class="bar">
-      <input id="q" type="search" placeholder="Search title, author, ISBN, or tag..." aria-label="Search books">
+      <input id="q" type="search" placeholder="Search title, author, language, or genre..." aria-label="Search books">
       <select id="genre" aria-label="Genre"><option value="">All genres</option></select>
       <select id="formatFilter" aria-label="Format">
         <option value="">All formats</option>
@@ -70,10 +102,10 @@
     <div class="grid" id="bookGrid"></div>
   </section>
 
-  <!-- TAB 2: P2P BOOK EXCHANGE WITH MAP & VERIFIED LISTINGS -->
+  <!-- TAB 2: P2P BOOK EXCHANGE -->
   <section id="exchange" hidden>
     <div class="bar">
-      <input id="xq" type="search" placeholder="Search title, author, ISBN, or area..." aria-label="Search swaps">
+      <input id="xq" type="search" placeholder="Search book, author, language, or area..." aria-label="Search exchanges">
       <select id="xTypeFilter" aria-label="Listing type">
         <option value="">All types</option>
         <option value="Swap">Swap</option>
@@ -85,18 +117,17 @@
         <option value="2">Within 2 km</option>
         <option value="5">Within 5 km</option>
         <option value="15">Within 15 km</option>
-        <option value="50">Within 50 km</option>
       </select>
-      <label class="check-pill"><input type="checkbox" id="verifiedOnlyFilter"> Verified only</label>
-      <button type="button" class="btn alt" id="geoBtn">📍 Near me</button>
-      <button type="button" class="btn alt" id="toggleMapViewBtn">🗺️ Map View</button>
-      <button type="button" class="btn" id="newSwap">+ List a book</button>
+      <label class="check-pill"><input type="checkbox" id="verifiedOnlyFilter"> Verified</label>
+      <button type="button" class="btn alt sm" id="geoBtn">Near me</button>
+      <button type="button" class="btn alt sm" id="toggleMapViewBtn">Map</button>
+      <button type="button" class="btn sm glow" id="newSwap">+ List book</button>
     </div>
 
-    <div id="exchangeMapWrap" class="map-card" hidden>
+    <div id="exchangeMapWrap" class="map-card glass-panel" hidden>
       <div class="map-toolbar">
-        <strong>📍 Nearby Book Exchange Map</strong>
-        <span class="meta">Tap any pin to inspect photos, condition &amp; request a swap</span>
+        <strong>Nearby Exchange Map</strong>
+        <span class="meta">Tap any pin to inspect or request</span>
       </div>
       <div id="exchangeMap" class="leaflet-box"></div>
     </div>
@@ -104,227 +135,372 @@
     <div class="grid" id="swapGrid"></div>
   </section>
 
-  <!-- TAB 3: COMMUNITY & READING CLUBS -->
+  <!-- TAB 3: READING CLUBS -->
   <section id="community" hidden>
     <div class="bar">
-      <h2>Reading Clubs &amp; Discussions</h2>
-      <button type="button" class="btn" id="newClubBtn">+ Start a Reading Club</button>
+      <h2>Reading Clubs</h2>
+      <button type="button" class="btn sm glow" id="newClubBtn">+ New club</button>
     </div>
     <div class="grid" id="clubGrid"></div>
   </section>
 
-  <!-- TAB 4: MY SHELF, GOALS, WISHLIST & TRUST PROFILE -->
+  <!-- TAB 4: MY SHELF -->
   <section id="shelf" hidden>
     <div class="stats-grid" id="userStats"></div>
 
+    <div class="glass-panel goal-bar">
+      <div>
+        <strong>Annual Reading Goal</strong>
+        <div class="meta" id="goalLabel">0 of 12 books completed</div>
+      </div>
+      <div class="inline-form">
+        <input id="goalInput" type="number" min="1" max="200" value="12" aria-label="Reading goal target">
+        <button type="button" class="btn alt sm" id="saveGoalBtn">Update Goal</button>
+      </div>
+      <div class="progress-track full"><div class="progress-fill" id="goalProgressFill"></div></div>
+    </div>
+
     <div class="bar">
-      <h2>Smart Match Wishlist</h2>
+      <h2>Wishlist Alerts</h2>
       <form id="wishForm" class="inline-form">
-        <input name="wishQuery" placeholder="Add book title or ISBN to watch..." required maxlength="100">
-        <button class="btn">Watch</button>
+        <input name="wishQuery" placeholder="Title or author to watch..." required maxlength="100">
+        <button class="btn sm glow">Watch</button>
       </form>
     </div>
     <div id="wishList" class="chip-row"></div>
 
-    <h2>Borrowed from the library</h2>
+    <h2>Borrowed Books</h2>
     <div class="grid" id="myLoans"></div>
 
-    <h2>My swap &amp; lending listings</h2>
+    <h2>My Listed Books</h2>
     <div class="grid" id="mySwaps"></div>
 
-    <h2>Incoming &amp; outgoing exchange requests</h2>
+    <h2>My Requests</h2>
     <div class="grid" id="myRequests"></div>
 
     <h2>Personal Reading Lists</h2>
     <div class="bar">
       <select id="listStatusFilter" aria-label="Reading list filter">
-        <option value="all">All shelved books</option>
-        <option value="reading">Currently Reading</option>
-        <option value="want">Want to Read</option>
+        <option value="all">All shelved</option>
+        <option value="reading">Reading</option>
+        <option value="want">Want to read</option>
         <option value="finished">Finished</option>
       </select>
     </div>
     <div class="grid" id="personalLists"></div>
   </section>
 
-  <!-- TAB 5: LIBRARIAN / ADMIN DASHBOARD -->
+  <!-- TAB 5: LIBRARIAN / ADMIN -->
   <section id="admin" hidden>
-    <h2>Library &amp; Exchange Analytics</h2>
+    <h2>Platform Analytics</h2>
     <div class="stats-grid" id="adminStats"></div>
+    <h2>Moderation Queue</h2>
+    <div id="reportQueue" class="stack"></div>
+    <h2>Active Loans</h2>
+    <div id="adminLoans" class="stack"></div>
+  </section>
 
-    <div class="admin-cols">
-      <div>
-        <h2>Add a book to the Digital &amp; Public Catalogue</h2>
-        <form class="f" id="bookForm">
-          <div class="inline-form">
-            <input id="adminIsbn" name="isbn" placeholder="ISBN, Title, or Public Domain keyword..." maxlength="80">
-            <button type="button" class="btn alt" id="adminLookupBtn">OpenLibrary</button>
-            <button type="button" class="btn alt" id="gutenbergBtn">Gutenberg</button>
-          </div>
-          <label>Title<input name="title" required maxlength="120"></label>
-          <label>Author<input name="author" required maxlength="80"></label>
-          <div class="two-col">
-            <label>Genre<input name="genre" required maxlength="40" placeholder="e.g. Fiction, Science"></label>
-            <label>Format
-              <select name="format">
-                <option>Digital + Print</option>
-                <option>E-Book</option>
-                <option>Audiobook</option>
-                <option>Print</option>
-              </select>
-            </label>
-          </div>
-          <div class="two-col">
-            <label>Publisher &amp; Year<input name="publisher" maxlength="80" placeholder="e.g. O'Reilly, 2024"></label>
-            <label>Pages<input name="pages" type="number" min="1" max="5000" placeholder="320"></label>
-          </div>
-          <div class="two-col">
-            <label>Language<input name="language" value="English" maxlength="30"></label>
-            <label>Copies<input name="copies" type="number" min="1" max="500" value="3" required></label>
-          </div>
-          <div class="two-col">
-            <label>Cover Image URL<input name="coverUrl" type="url" placeholder="https://covers.openlibrary.org/..."></label>
-            <label>Or Upload Cover Photo<input type="file" id="adminCoverFile" accept="image/*"></label>
-          </div>
-          <label>Synopsis<textarea name="synopsis" rows="2" maxlength="600" placeholder="Short book summary..."></textarea></label>
-          <div class="row-gap">
-            <label class="btn alt sm file-btn">📄 Upload E-Book Text (.txt / .md)
-              <input type="file" id="adminTextFile" accept=".txt,.md,text/plain" hidden>
-            </label>
-            <span id="adminFileStatus" class="meta"></span>
-          </div>
-          <label>Digital Full Text / Chapters (for E-Reader, Audiobook TTS &amp; AI Companion)
-            <textarea name="digitalText" rows="5" maxlength="25000" placeholder="Paste full text or sample chapters here..."></textarea>
+  <!-- TAB 6: ADD BOOK TO CATALOGUE -->
+  <section id="contribute" hidden>
+    <div class="glass-panel form-shell">
+      <h2>Upload a book</h2>
+      <p class="meta">Share a PDF or ebook (EPUB or TXT) so everyone can read it for free. Your handle is shown as the uploader.</p>
+      <form class="f" id="bookForm">
+        <div class="two-col">
+          <label>Title *<input name="title" required maxlength="120"></label>
+          <label>Author *<input name="author" required maxlength="80"></label>
+        </div>
+        <div class="two-col">
+          <label>Genre *<input name="genre" required maxlength="40" placeholder="Fiction, AI, History..."></label>
+          <label>Cover photo (optional)<input type="file" id="adminCoverFile" accept="image/*"></label>
+        </div>
+        <div class="row-gap">
+          <label class="btn alt sm file-btn">Choose PDF, EPUB or TXT *
+            <input type="file" id="adminTextFile" accept=".pdf,application/pdf,.epub,application/epub+zip,.txt,.md,text/plain" hidden>
           </label>
-          <button class="btn">Add book to catalogue</button>
-        </form>
-      </div>
-
-      <div>
-        <h2>Moderation &amp; Dispute Queue</h2>
-        <div id="reportQueue" class="stack"></div>
-
-        <h2>Active Library Loans</h2>
-        <div id="adminLoans" class="stack"></div>
-      </div>
+          <span id="adminFileStatus" class="meta"></span>
+        </div>
+        <input type="hidden" name="digitalText">
+        <button class="btn glow">Add to library</button>
+      </form>
     </div>
   </section>
 </main>
 
-<!-- MOBILE STICKY BOTTOM NAVIGATION -->
-<nav class="mobile-nav" id="mobileNav" aria-label="Mobile Navigation">
+<nav class="mobile-nav glass-bar" id="mobileNav" aria-label="Mobile Navigation">
   <button type="button" data-t="library" aria-selected="true"><span>📚</span>Library</button>
-  <button type="button" data-t="exchange" aria-selected="false"><span>🔄</span>Exchange</button>
+  <button type="button" data-t="exchange" aria-selected="false"><span>🔄</span>Swap</button>
+  <button type="button" data-t="contribute" aria-selected="false"><span>＋</span>Add</button>
   <button type="button" data-t="community" aria-selected="false"><span>💬</span>Clubs</button>
   <button type="button" data-t="shelf" aria-selected="false"><span>🔖</span>Shelf</button>
   <button type="button" data-t="admin" aria-selected="false" hidden><span>🛡️</span>Admin</button>
 </nav>
 
-<!-- AUTH MODAL -->
+<!-- AUTH MODAL WITH GOOGLE SIGN-IN -->
 <dialog id="authDlg">
-  <h3 id="authTitle">Sign in</h3>
+  <h3 id="authTitle">Sign in to OpenShelf</h3>
+  <p class="meta">Your session stays signed in automatically on this device until you sign out.</p>
+
+  <button type="button" class="btn google-btn" id="googleSignInBtn">
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+    </svg>
+    <span>Continue with Google</span>
+  </button>
+
+  <div class="divider"><span>or use email</span></div>
+
   <form class="f" id="authForm">
     <label id="nameRow" hidden>Full name<input name="name" maxlength="60" autocomplete="name"></label>
-    <label id="cityRow" hidden>City / Campus<input name="city" maxlength="60" placeholder="e.g. Bengaluru"></label>
+    <label id="cityRow" hidden>Area / City (optional)<input name="city" maxlength="60" placeholder="e.g. Bengaluru"></label>
     <label>Email<input name="email" type="email" required autocomplete="email"></label>
     <label>Password<input name="password" type="password" required minlength="8" autocomplete="current-password"></label>
     <div class="err" id="authErr" role="alert"></div>
-    <button class="btn" id="authGo">Sign in</button>
-    <button type="button" class="btn alt" id="googleBtn">Continue with Google</button>
+    <button class="btn glow" id="authGo">Sign in</button>
     <button type="button" class="btn alt plain" id="swapMode">New here? Create an account</button>
     <button type="button" class="btn alt plain" id="authClose">Cancel</button>
   </form>
 </dialog>
 
-<!-- LIST BOOK FOR EXCHANGE MODAL (WITH PHOTOS + MAP PICKER) -->
+<!-- SIMPLIFIED LIST BOOK FOR EXCHANGE MODAL -->
 <dialog id="swapDlg" class="wide-dlg">
-  <h3>List a book on the exchange</h3>
+  <h3>List a book for exchange</h3>
   <form class="f" id="swapForm">
-    <div class="inline-form">
-      <input id="swapIsbn" name="isbn" placeholder="Scan / enter ISBN or title..." maxlength="60">
-      <button type="button" class="btn alt" id="swapLookupBtn">ISBN Lookup</button>
+    <div class="two-col">
+      <label>Title *<input name="title" required maxlength="120" placeholder="Book title"></label>
+      <label>Author *<input name="author" required maxlength="80" placeholder="Author name"></label>
     </div>
 
     <div class="two-col">
-      <label>Title<input name="title" required maxlength="120"></label>
-      <label>Author<input name="author" required maxlength="80"></label>
-    </div>
-
-    <div class="two-col">
-      <label>Listing Type
+      <label>Type
         <select name="listingType">
-          <option value="Swap">Swap (1-for-1)</option>
-          <option value="Lend">Lend (14d · +1 Credit)</option>
-          <option value="Give Away">Give Away (+1 Credit)</option>
+          <option value="Swap">Swap</option>
+          <option value="Lend">Lend</option>
+          <option value="Give Away">Give Away</option>
         </select>
       </label>
       <label>Condition
         <select name="condition">
-          <option>Brand New</option>
           <option>Like New</option>
-          <option>Good</option>
-          <option>Annotated / Study Copy</option>
+          <option selected>Good</option>
           <option>Well Read</option>
+          <option>Brand New</option>
         </select>
       </label>
     </div>
 
     <div class="two-col">
-      <label>Edition / Binding
-        <select name="binding">
-          <option>Paperback</option>
-          <option>Hardcover</option>
-          <option>Spiral / Notes</option>
-        </select>
-      </label>
       <label>Language<input name="language" value="English" maxlength="30"></label>
+      <label>Optional Photo (up to 3)
+        <input type="file" id="swapPhotosInput" accept="image/*" capture="environment" multiple>
+      </label>
     </div>
+    <div id="swapPhotoPreviews" class="thumb-row"></div>
 
-    <!-- Real Book Photo Upload / Camera Capture -->
-    <div class="photo-upload-box">
-      <div class="row-gap">
-        <label class="btn alt sm file-btn">📷 Add Book Photos (Up to 3)
-          <input type="file" id="swapPhotosInput" accept="image/*" capture="environment" multiple hidden>
-        </label>
-        <span class="meta">Real cover &amp; spine photos boost trust by 3×</span>
+    <details class="opt-box" id="locBox">
+      <summary class="meta">Optional: Area &amp; Map Pin (leave blank if you prefer not to share)</summary>
+      <div class="f">
+        <div class="two-col">
+          <label>Area / City (optional)<input name="city" maxlength="60" placeholder="e.g. Indiranagar"></label>
+          <label>Meetup spot (optional)<input name="safeSpot" maxlength="80" placeholder="e.g. Campus gate"></label>
+        </div>
+        <div class="row-gap">
+          <input id="placeSearch" placeholder="Search a place, e.g. Indiranagar metro" maxlength="80" aria-label="Search a place" style="flex:1 1 200px">
+          <button type="button" class="btn alt sm" id="placeSearchBtn">Search</button>
+        </div>
+        <div class="row-gap">
+          <button type="button" class="btn alt sm" id="verifyPinGpsBtn">Use current GPS</button>
+          <span class="meta" id="pinStatusText">No pin set — optional.</span>
+        </div>
+        <div id="pickerMap" class="leaflet-box sm-map"></div>
       </div>
-      <div id="swapPhotoPreviews" class="thumb-row"></div>
-    </div>
-
-    <!-- Interactive Map Pin Selector & Location Verifier -->
-    <div class="map-picker-box">
-      <div class="row-gap">
-        <strong>📍 Select Pickup / Meetup Location on Map</strong>
-        <button type="button" class="btn alt sm" id="verifyPinGpsBtn">Verify My GPS</button>
-      </div>
-      <div class="meta" id="pinStatusText">Tap on the map to drop a pin, or verify with your current GPS.</div>
-      <div id="pickerMap" class="leaflet-box sm-map"></div>
-    </div>
-
-    <div class="two-col">
-      <label>City / Neighborhood<input name="city" required maxlength="60" placeholder="e.g. Koramangala, Bengaluru"></label>
-      <label>Safe Public Meetup Spot<input name="safeSpot" maxlength="80" placeholder="e.g. Central Library Lobby"></label>
-    </div>
+    </details>
 
     <input type="hidden" name="coverUrl">
-    <label>Exchange Note (what would you like in return, or lending rules?)<textarea name="note" maxlength="300" rows="2"></textarea></label>
-
-    <details>
-      <summary class="meta">Bulk Bookshelf Quick Add (Multiple books at once)</summary>
-      <label class="meta">Paste one book per line (<code>Title - Author</code>):
-        <textarea id="bulkBooksInput" rows="3" placeholder="Clean Code - Robert C. Martin&#10;Atomic Habits - James Clear"></textarea>
-      </label>
-      <button type="button" class="btn alt sm" id="bulkAddBtn">Bulk List Books</button>
-    </details>
+    <input type="hidden" name="isbn">
+    <input type="hidden" name="binding" value="Paperback">
+    <label>Note (optional)<textarea name="note" maxlength="250" rows="2" placeholder="What book would you like in return?"></textarea></label>
 
     <div class="row-gap end">
       <button type="button" class="btn alt plain" id="swapClose">Cancel</button>
-      <button class="btn">Post Verified Listing</button>
+      <button class="btn glow">Post book</button>
     </div>
   </form>
 </dialog>
 
-<!-- DETAILED EXCHANGE INSPECTION MODAL -->
+<!-- EXCHANGE DETAILS MODAL -->
 <dialog id="exchangeDetailDlg" class="wide-dlg">
   <div id="exchangeDetailBody"></div>
-  <div class="row-gap end
+  <div class="row-gap end">
+    <button type="button" class="btn alt sm" id="exchangeDetailClose">Close</button>
+  </div>
+</dialog>
+
+<!-- LIBRARY BOOK DETAILS MODAL -->
+<dialog id="bookDlg" class="wide-dlg">
+  <div id="bookDlgBody"></div>
+  <div class="row-gap end">
+    <button type="button" class="btn alt sm" id="bookDlgClose">Close</button>
+  </div>
+</dialog>
+
+<!-- EXCHANGE CHAT + HANDOFF + CONSENT LIVE LOCATION MODAL -->
+<dialog id="chatDlg">
+  <h3 id="chatTitle">Exchange</h3>
+  <div class="meta" id="chatMeta"></div>
+  <div id="otpBox" class="setup info" hidden></div>
+  <div class="chip-row" id="safeSpotChips"></div>
+  <div class="row-gap"><a id="chatMapLink" class="btn alt sm" target="_blank" rel="noopener" hidden>📍 Meetup spot in Google Maps</a></div>
+  <div id="livePanel" class="setup info" hidden>
+    <strong>Consent-based live location during handover</strong>
+    <div class="meta">Shared only after you consent. Shows an approximate area first, becomes exact only when both share, stops on Stop/Handover or after 30 minutes, and is deleted automatically.</div>
+    <div class="meta" id="liveStatus"></div>
+    <div class="row-gap">
+      <button type="button" class="btn sm glow" id="liveToggle">Share location (30m)</button>
+      <button type="button" class="btn warn sm" id="liveStop">Stop sharing</button>
+    </div>
+    <div id="liveMap" class="leaflet-box sm-map"></div>
+  </div>
+  <div id="chatMessages" class="chat-box" aria-live="polite"></div>
+  <form class="inline-form" id="chatForm">
+    <input id="chatInput" placeholder="Message partner..." maxlength="300" autocomplete="off" aria-label="Message">
+    <label class="btn alt sm file-btn" title="Attach photo">📷
+      <input type="file" id="chatPhotoInput" accept="image/*" hidden>
+    </label>
+    <button type="button" class="btn alt sm" id="phoneToggle" title="Share my phone number">📞</button>
+    <button class="btn sm glow">Send</button>
+  </form>
+  <div id="phoneWrap" hidden>
+    <form class="inline-form" id="phoneForm">
+      <input id="phoneInput" type="tel" inputmode="tel" placeholder="Your phone number, e.g. +91 98765 43210" maxlength="18" aria-label="Phone number">
+      <button class="btn sm glow">Share number</button>
+    </form>
+    <div class="meta">Only the other person in this exchange can see it. They get a tap-to-call button.</div>
+  </div>
+  <div class="row-gap end">
+    <button type="button" class="btn alt plain" id="chatClose">Close</button>
+  </div>
+</dialog>
+
+<!-- RATE EXCHANGE MODAL -->
+<dialog id="rateDlg">
+  <h3>Rate exchange</h3>
+  <div class="meta" id="rateSub"></div>
+  <form class="f" id="rateForm">
+    <label>Rating
+      <select name="stars">
+        <option value="5">5 — Great</option>
+        <option value="4">4 — Good</option>
+        <option value="3">3 — Okay</option>
+        <option value="2">2 — Poor</option>
+        <option value="1">1 — Bad</option>
+      </select>
+    </label>
+    <div class="row-gap end">
+      <button type="button" class="btn alt plain" id="rateClose">Cancel</button>
+      <button class="btn glow">Submit</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- CLUB MODAL -->
+<dialog id="clubDlg">
+  <h3>New reading club</h3>
+  <form class="f" id="clubForm">
+    <label>Club name *<input name="name" required maxlength="80"></label>
+    <label>Book *<input name="bookTitle" required maxlength="120"></label>
+    <label>Schedule / place (optional)<input name="meetingInfo" maxlength="80"></label>
+    <label>Description (optional)<textarea name="description" rows="2" maxlength="250"></textarea></label>
+    <div class="row-gap end">
+      <button type="button" class="btn alt plain" id="clubClose">Cancel</button>
+      <button class="btn glow">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- VERIFY MODAL -->
+<dialog id="verifyDlg">
+  <h3>Verification</h3>
+  <div class="setup info" id="verifyStatusBox"></div>
+  <form class="f" id="verifyForm">
+    <label>Institutional email (.edu, .ac.in, .org, .gov)
+      <input name="instEmail" type="email" required maxlength="100" placeholder="you@college.ac.in">
+    </label>
+    <button class="btn sm glow">Verify email</button>
+  </form>
+  <div class="row-gap">
+    <button type="button" class="btn alt sm" id="verifyGpsProfileBtn">Verify area with GPS</button>
+  </div>
+  <div class="row-gap end">
+    <button type="button" class="btn alt plain" id="verifyClose">Close</button>
+  </div>
+</dialog>
+
+<!-- E-READER MODAL -->
+<dialog id="readerDlg" class="reader-dlg">
+  <div class="reader-top">
+    <div>
+      <h3 id="rdrTitle">Book</h3>
+      <div class="meta" id="rdrMeta"></div>
+    </div>
+    <div class="reader-controls">
+      <button type="button" class="btn alt sm" id="rdrFontDown" aria-label="Smaller text">A−</button>
+      <button type="button" class="btn alt sm" id="rdrFontUp" aria-label="Larger text">A+</button>
+      <button type="button" class="btn alt sm" id="rdrDyslexia">Dyslexia</button>
+      <select id="rdrTheme" aria-label="Reader theme">
+        <option value="paper">Paper</option>
+        <option value="sepia">Sepia</option>
+        <option value="night">Night</option>
+      </select>
+      <button type="button" class="btn alt sm" id="rdrBookmark">Bookmark</button>
+      <button type="button" class="btn alt sm" id="rdrOffline">Offline</button>
+      <button type="button" class="btn sm glow" id="rdrClose">Close</button>
+    </div>
+  </div>
+
+  <div class="tts-bar">
+    <button type="button" class="btn sm glow" id="ttsPlay">▶ Listen</button>
+    <button type="button" class="btn alt sm" id="ttsStop">■ Stop</button>
+    <label class="meta">Speed
+      <select id="ttsRate" aria-label="Speech speed">
+        <option value="0.8">0.8x</option>
+        <option value="1" selected>1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="reader-layout">
+    <div class="reader-page" id="rdrText" tabindex="0"></div>
+    <aside class="ai-companion">
+      <strong>Reading helper</strong>
+      <div class="row-gap">
+        <button type="button" class="btn alt sm" id="aiSumBtn">Summary</button>
+        <button type="button" class="btn alt sm" id="aiThemesBtn">Key terms</button>
+      </div>
+      <div class="ai-box" id="aiOutput" aria-live="polite"></div>
+      <form class="inline-form" id="aiAskForm">
+        <input id="aiQuestion" placeholder="Ask about this section..." maxlength="150" aria-label="Question">
+        <button class="btn sm glow">Ask</button>
+      </form>
+    </aside>
+  </div>
+
+  <div class="reader-foot">
+    <button type="button" class="btn alt sm" id="rdrPrev">← Prev</button>
+    <span class="meta"><span id="rdrPageIndicator"></span> · <span id="rdrProgressLabel"></span></span>
+    <button type="button" class="btn alt sm" id="rdrNext">Next →</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="js/boot-check.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

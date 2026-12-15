@@ -129,7 +129,7 @@ export async function lookupGutenbergBook(queryStr) {
     publisher: "Project Gutenberg (Public Domain)",
     coverUrl: safeImgUrl(b.formats?.["image/jpeg"] || ""),
     synopsis: clean(`Public domain edition (${b.download_count || 0} global downloads). Topics: ${subjects}`, 500),
-    digitalText: `${b.title}\nBy ${author}\nSource: Project Gutenberg Public Domain Archive (ID #${b.id})\n\nOverview & Subjects:\n${subjects}\n\nChapter 1\nThis edition is preserved in the LibroLoop Digital Public Library for unrestricted community reading, accessibility playback, and study notes.`
+    digitalText: `${b.title}\nBy ${author}\nSource: Project Gutenberg Public Domain Archive (ID #${b.id})\n\nOverview & Subjects:\n${subjects}\n\nChapter 1\nThis edition is preserved in the OpenShelf Digital Public Library for unrestricted community reading, accessibility playback, and study notes.`
   };
 }
 
@@ -169,3 +169,14 @@ export function analyzeChapterText(text, mode, question = "") {
   }
   return `I couldn't find an exact keyword match for "${question}" in this section, but the main idea here is:\n"${sentences[0]}"`;
 }
+// Google Maps link for a listing: exact pin if it has one, otherwise the typed meetup spot / area.
+export function mapsUrl(p, directions = false) {
+  const hasPin = typeof p.lat === "number" && typeof p.lng === "number";
+  const q = hasPin ? `${p.lat},${p.lng}` : [p.safeSpot, p.city].filter(Boolean).join(", ");
+  if (!q) return "";
+  return directions
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+
+export const PHONE_RE = /^\+?[0-9 ()-]{7,18}$/;

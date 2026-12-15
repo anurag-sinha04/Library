@@ -12,7 +12,7 @@ function splitIntoChapters(book) {
   const raw = (book.digitalText || "").trim();
   const baseText =
     raw ||
-    `${book.title} — by ${book.author}\n\n${book.synopsis || "Welcome to the LibroLoop Digital Reader."}\n\nChapter 1: Foundations & Core Ideas\nReading connects communities across time and place. Through public digital lending and peer-to-peer book sharing, every volume can inspire dozens of readers instead of sitting idle on a shelf.\n\nChapter 2: Exploring Deeper\nUse the controls above to adjust font size, switch between Paper, Sepia, and Night themes, enable dyslexia-friendly spacing, or press Listen to play this chapter as an audiobook using text-to-speech.`;
+    `${book.title} — by ${book.author}\n\n${book.synopsis || "Welcome to the OpenShelf Digital Reader."}\n\nChapter 1: Foundations & Core Ideas\nReading connects communities across time and place. Through public digital lending and peer-to-peer book sharing, every volume can inspire dozens of readers instead of sitting idle on a shelf.\n\nChapter 2: Exploring Deeper\nUse the controls above to adjust font size, switch between Paper, Sepia, and Night themes, enable dyslexia-friendly spacing, or press Listen to play this chapter as an audiobook using text-to-speech.`;
   const chunkSize = 1400;
   const parts = [];
   for (let i = 0; i < baseText.length; i += chunkSize) {
