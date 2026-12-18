@@ -37,7 +37,7 @@ function setPickerPin(lat, lng, gpsVerified = false, statusEl = null) {
   } else {
     pickerMarker.setLatLng([lat, lng]);
   }
-  pickerMap.setView([lat, lng], 15);
+  pickerMap.setView([lat, lng], Math.max(pickerMap.getZoom(), 15));
   if (statusEl) {
     statusEl.textContent = gpsVerified
       ? `GPS Location Verified (${pickedState.lat}, ${pickedState.lng})`
