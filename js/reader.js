@@ -39,6 +39,28 @@ function splitIntoChapters(book) {
   return parts.length ? parts : [baseText];
 }
 
+// Try the complete public-domain text from Project Gutenberg. Browsers may block this (CORS);
+// in that case the bundled opening is used and the "Full book" link still works.
+async function fetchGutenbergFull(id, textUrl = "") {
+  const direct = [textUrl, ...(textUrl && textUrl.endsWith("_djvu.txt") ? [textUrl.replace("_djvu.txt", ".txt")] : []), ...(id ? [`https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`, `https://www.gutenberg.org/files/${id}/${id}-0.txt`] : [])].filter(Boolean);
+  // Last resort: a public CORS relay, in case gutenberg.org blocks direct browser requests.
+  const urls = [...direct, `https://api.allorigins.win/raw?url=${encodeURIComponent(direct[0])}`];
+  for (const u of urls) {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) continue;
+      let t = await r.text();
+      const a = t.search(/\*\*\* ?START OF (THE|THIS) PROJECT GUTENBERG[^\n]*\n/);
+      if (a >= 0) t = t.slice(t.indexOf("\n", a) + 1);
+      const z = t.search(/\*\*\* ?END OF (THE|THIS) PROJECT GUTENBERG/);
+      if (z >= 0) t = t.slice(0, z);
+      t = t.replace(/\r\n/g, "\n").trim();
+      if (t.length > 5000) return t;
+    } catch { /* blocked or offline: fall back */ }
+  }
+  return "";
+}
+
 async function renderChapter() {
   const page = $("#rdrText");
   const isPdf = Boolean(pdfDoc);
@@ -88,6 +110,8 @@ export async function openReader(book, savedPct = 0, saveCallback = null) {
   pdfTotalPages = 0;
 
   $("#rdrTitle").textContent = book.title;
+  const srcLink = $("#rdrSource");
+  if (srcLink) { srcLink.hidden = !book.sourceUrl; if (book.sourceUrl) srcLink.href = book.sourceUrl; }
   $("#rdrText").textContent = "Loading...";
   $("#readerDlg").showModal();
 
@@ -107,7 +131,11 @@ export async function openReader(book, savedPct = 0, saveCallback = null) {
   }
 
   const cached = localStorage.getItem(`libroloop_offline_${book.id}`);
-  const effectiveBook = cached ? { ...book, digitalText: cached } : book;
+  let effectiveBook = cached ? { ...book, digitalText: cached } : book;
+  if (!cached && (book.gutenbergId || book.textUrl)) {
+    const full = await fetchGutenbergFull(book.gutenbergId, book.textUrl);
+    if (full) effectiveBook = { ...book, digitalText: full };
+  }
   chapters = splitIntoChapters(effectiveBook);
   chapterIdx = Math.min(chapters.length - 1, Math.max(0, Math.floor((savedPct / 100) * chapters.length)));
   await renderChapter();
@@ -128,6 +156,17 @@ export function initReaderControls() {
       if (currentBook && window.__osDownloadBook) window.__osDownloadBook(currentBook);
     };
     offlineBtn.after(dlBtn);
+  }
+
+  if (offlineBtn && !$("#rdrSource")) {
+    const src = document.createElement("a");
+    src.id = "rdrSource";
+    src.className = "btn alt sm";
+    src.target = "_blank";
+    src.rel = "noopener";
+    src.textContent = "Full book";
+    src.hidden = true;
+    ($("#rdrDownload") || offlineBtn).after(src);
   }
 
   $("#rdrFontUp").onclick = () => {

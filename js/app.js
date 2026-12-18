@@ -7,6 +7,7 @@ import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDa
 import { openReader, initReaderControls } from "./reader.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
 import { initAmbientGraphics } from "./graphics.js";
+import { CATALOG, searchGutenberg } from "./catalog.js";
 
 const CLOUDINARY_CLOUD_NAME = "lxpri716";
 const CLOUDINARY_UPLOAD_PRESET = "openshelf_pdf";
@@ -221,9 +222,9 @@ $("#googleSignInBtn").onclick = async () => {
 // ---------- Firebase Realtime Sync ----------
 function startFirebase() {
   onSnapshot(query(collection(db, "books"), orderBy("title")), s => {
-    books = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    books = [...CATALOG, ...s.docs.map(d => ({ id: d.id, ...d.data() }))];
     renderAll();
-  }, () => toast("Could not load books"));
+  }, () => { books = [...CATALOG]; renderAll(); toast("Could not load shared books"); });
 
   onSnapshot(query(collection(db, "exchanges"), orderBy("createdAt", "desc")), s => {
     swaps = s.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -319,6 +320,7 @@ function startDemoMode() {
     shelfStatus: {}
   };
   books = [
+    ...CATALOG,
     { id: "b1", title: "Designing Data-Intensive Applications", author: "Martin Kleppmann", genre: "Technology", language: "English", format: "E-Book", unlimited: true, copies: 1, available: 1, avgRating: 4.9, reviewCount: 5, waitlist: [], synopsis: "Reliable, scalable, and maintainable data systems.", digitalText: "Chapter 1: Reliable, Scalable, and Maintainable Applications.\n\nData-intensive applications focus on data volume, complexity, and velocity." },
     { id: "b2", title: "Sapiens", author: "Yuval Noah Harari", genre: "History", language: "English", format: "E-Book", unlimited: true, copies: 1, available: 1, avgRating: 4.8, reviewCount: 4, waitlist: [], synopsis: "A brief history of humankind.", digitalText: "Part 1: The Cognitive Revolution.\n\nHow shared stories enabled large-scale human cooperation." }
   ];
@@ -397,6 +399,7 @@ async function resolvePdfDataUrl(b) {
 window.__osResolvePdf = resolvePdfDataUrl;
 
 async function downloadBook(b) {
+  if (b.preinstalled && b.sourceUrl) { window.open(b.sourceUrl, "_blank", "noopener"); return toast("Opening the free download page"); }
   const filename = (b.title || "book").replace(/[^a-z0-9_\- ]/gi, "").trim() || "book";
   const rawPdf = await resolvePdfDataUrl(b);
   if (rawPdf) {
@@ -601,6 +604,47 @@ if ($("#quickFilterChips")) {
   });
 }
 
+// ---------- Browse all of Project Gutenberg (public domain) ----------
+const pg = { q: null, next: "", busy: false, timer: null };
+const pgPanel = el("section", "pg-panel");
+const pgHead = el("h2", "", "More free books: Project Gutenberg");
+const pgNote = el("div", "meta", "Tens of thousands of public-domain books. Type in the search box above to search them all.");
+const pgGrid = el("div", "grid");
+const pgMore = el("button", "btn alt", "Load more");
+pgMore.type = "button";
+pgMore.hidden = true;
+pgPanel.append(pgHead, pgNote, pgGrid, pgMore);
+$("#bookGrid").after(pgPanel);
+
+async function pgLoad(reset) {
+  if (pg.busy) return;
+  const q = $("#q").value.trim();
+  if (reset) { pg.q = q; pg.next = ""; pgGrid.replaceChildren(); }
+  pg.busy = true; pgMore.hidden = true;
+  pgNote.textContent = "Loading from Project Gutenberg...";
+  try {
+    const r = await searchGutenberg(pg.q, pg.next);
+    pg.next = r.next;
+    pgGrid.append(...r.books.map(bookCard));
+    pgNote.textContent = (pg.q
+      ? `${r.count.toLocaleString()} matches for "${pg.q}" on ${r.source}.`
+      : "Popular public-domain books. Search above to find any title or author.") +
+      "";
+    pgMore.hidden = !pg.next;
+  } catch (err) {
+    console.error("Public-domain search failed:", err);
+    pgNote.textContent = "Could not load free books (" + (err && err.message ? err.message : "network error") + "). Check your connection and press Load more to retry.";
+    pgMore.hidden = false;
+  }
+  pg.busy = false;
+}
+pgMore.onclick = () => pgLoad(false);
+$("#q").addEventListener("input", () => {
+  clearTimeout(pg.timer);
+  pg.timer = setTimeout(() => { if ($("#q").value.trim() !== pg.q) pgLoad(true); }, 600);
+});
+pgLoad(true);
+
 $("#q").oninput = renderBooks;
 $("#genre").onchange = renderBooks;
 $("#formatFilter").onchange = renderBooks;
@@ -676,7 +720,7 @@ async function saveReadingProgress(bookId, pct) {
 
 async function removeBook(b) {
   if (!confirm(`Remove "${b.title}"?`)) return;
-  if (demoMode) { books = books.filter(x => x.id !== b.id); renderAll(); return; }
+  if (demoMode || b.preinstalled) { books = books.filter(x => x.id !== b.id); renderAll(); return toast(b.preinstalled ? "Hidden until you reload" : "Removed"); }
   await deleteDoc(doc(db, "books", b.id));
   toast("Removed");
 }

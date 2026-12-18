@@ -8,7 +8,7 @@ setTimeout(async function () {
     box.textContent = "Open the site through a local server (http://localhost:5500), not by double-clicking index.html.";
     return;
   }
-  var files = ["app.js", "live.js", "utils.js", "map.js", "reader.js", "firebase-config.js"];
+  var files = ["app.js", "live.js", "utils.js", "map.js", "reader.js", "catalog.js", "firebase-config.js"];
   var bad = [];
   for (var i = 0; i < files.length; i++) {
     try {
