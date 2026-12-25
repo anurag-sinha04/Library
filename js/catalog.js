@@ -71,6 +71,46 @@ const RAW = [
   }
 ];
 
+const MORE = `1952|The Yellow Wallpaper|Charlotte Perkins Gilman
+174|The Picture of Dorian Gray|Oscar Wilde
+768|Wuthering Heights|Emily Brontë
+161|Sense and Sensibility|Jane Austen
+158|Emma|Jane Austen
+105|Persuasion|Jane Austen
+76|Adventures of Huckleberry Finn|Mark Twain
+74|The Adventures of Tom Sawyer|Mark Twain
+36|The War of the Worlds|H. G. Wells
+5230|The Invisible Man|H. G. Wells
+43|The Strange Case of Dr. Jekyll and Mr. Hyde|Robert Louis Stevenson
+219|Heart of Darkness|Joseph Conrad
+2600|War and Peace|Leo Tolstoy
+1399|Anna Karenina|Leo Tolstoy
+2554|Crime and Punishment|Fyodor Dostoevsky
+1184|The Count of Monte Cristo|Alexandre Dumas
+135|Les Misérables|Victor Hugo
+996|Don Quixote|Miguel de Cervantes
+1727|The Odyssey|Homer
+2680|Meditations|Marcus Aurelius
+1497|The Republic|Plato
+1232|The Prince|Niccolò Machiavelli
+205|Walden|Henry David Thoreau
+46|A Christmas Carol|Charles Dickens
+730|Oliver Twist|Charles Dickens
+766|David Copperfield|Charles Dickens
+236|The Jungle Book|Rudyard Kipling
+215|The Call of the Wild|Jack London
+113|The Secret Garden|Frances Hodgson Burnett
+55|The Wonderful Wizard of Oz|L. Frank Baum
+16|Peter Pan|J. M. Barrie
+514|Little Women|Louisa May Alcott
+45|Anne of Green Gables|L. M. Montgomery
+103|Around the World in Eighty Days|Jules Verne
+164|Twenty Thousand Leagues Under the Seas|Jules Verne`;
+RAW.push(...MORE.split("\n").map(l => {
+  const [gid, title, author] = l.trim().split("|");
+  return { gid: Number(gid), title, author, genre: "Classics", synopsis: `${title} by ${author}. A public-domain classic.`, text: title };
+}));
+
 export const CATALOG = RAW.map(b => ({
   id: `pg-${b.gid}`,
   title: b.title,

@@ -10,4 +10,4 @@ export const firebaseConfig = {
   appId: "1:907469490218:web:fe9c6854084b8f03441b53",
   measurementId: "G-M241CHQ3NN"
 };
-export const configured = !firebaseConfig.apiKey.startsWith("YOUR_");
+export const configured = !firebaseConfig.apiKey.startsWith("YOUR_");     
