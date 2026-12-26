@@ -6,6 +6,8 @@ import { firebaseConfig, configured } from "./firebase-config.js";
 import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDaysIso, haversineKm, compressImageFile, mapsUrl, PHONE_RE } from "./utils.js";
 import { openReader, initReaderControls } from "./reader.js";
 import { openClub } from "./club.js";
+import { newCode, renderHandoff } from "./handoff.js";
+import { showReviewer } from "./reviews.js";
 import "./ui.js";
 import { initDiscover } from "./discover.js";
 import { downloadOriginal } from "./scan.js";
@@ -26,7 +28,7 @@ let userCoords = null, activeChatSwap = null, ratingTarget = null;
 let pendingSwapPhotos = [];
 let pendingPdfFile = null;
 let adminCoverDataUrl = "";
-let mapViewOpen = false;
+let mapViewOpen = true;
 let quickFilter = "all";
 
 window.__osLoaded = true;
@@ -731,6 +733,11 @@ function openBookDetails(b) {
       ? items.map(r => {
           const item = el("div", "mini-item");
           item.append(el("div", "", `${r.userName} (${r.rating}/5): ${r.comment}`));
+          if (r.uid && !demoMode) {
+            const all = el("button", "btn alt sm", "All their reviews"); all.type = "button";
+            all.onclick = () => showReviewer(db, r.uid, r.userName);
+            item.append(all);
+          }
           return item;
         })
       : [el("div", "meta", "No reviews yet.")]));
@@ -765,7 +772,7 @@ function openBookDetails(b) {
         return toast("Posted");
       }
       await addDoc(collection(db, "books", b.id, "reviews"), {
-        uid: user.uid, userName: profile?.name || "Reader", rating, comment, createdAt: serverTimestamp()
+        uid: user.uid, userName: profile?.name || "Reader", bookTitle: b.title, rating, comment, createdAt: serverTimestamp()
       });
       await runTransaction(db, async tx => {
         const bRef = doc(db, "books", b.id);
@@ -957,7 +964,7 @@ function swapCard(s, showOwnerTools) {
     row.append(reqBtn);
   }
 
-  if ((mine || isRequester) && ["requested", "accepted", "swapped", "Exchanged"].includes(s.status)) {
+  if ((mine || isRequester) && ["requested", "accepted", "swapped", "Exchanged", "Lent", "Returned"].includes(s.status)) {
     const chatBtn = el("button", "btn alt sm", "Chat & Handover");
     chatBtn.onclick = () => openExchangeChat(s);
     row.append(chatBtn);
@@ -1012,9 +1019,23 @@ function renderSwaps() {
   $("#swapGrid").replaceChildren(
     ...(list.length ? list.map(s => swapCard(s, false)) : [el("div", "empty", "No exchange books found.")])
   );
-  if (mapViewOpen) renderExplorerMap(list, userCoords, openExchangeDetail);
+  if (mapViewOpen && $("#exchangeMap").offsetParent) renderExplorerMap(list, userCoords, openExchangeDetail);
 }
 
+{
+  const wrap = $("#exchangeMapWrap"), split = el("div", "x-split"), tabs = el("div", "chip-row");
+  wrap.before(tabs, split); split.append(wrap, $("#swapGrid")); wrap.hidden = false;
+  $("#toggleMapViewBtn").textContent = "Hide Map";
+  for (const [label, value] of [["All", ""], ["Swap", "Swap"], ["Lend", "Lend"], ["Give Away", "Give Away"]]) {
+    const chip = el("button", value ? "chip" : "chip active", label); chip.type = "button";
+    chip.onclick = () => {
+      $("#xTypeFilter").value = value;
+      tabs.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c === chip));
+      renderSwaps();
+    };
+    tabs.append(chip);
+  }
+}
 $("#xq").oninput = renderSwaps;
 $("#xTypeFilter").onchange = renderSwaps;
 $("#radiusFilter").onchange = renderSwaps;
@@ -1077,15 +1098,10 @@ async function requestSwap(s) {
 }
 
 async function acceptSwap(s) {
-  const otp = generateOtp();
-  if (demoMode) {
-    s.status = "accepted";
-    s.handoffOtp = otp;
-    renderAll();
-    return toast(`Accepted · PIN ${otp}`);
-  }
-  await updateDoc(doc(db, "exchanges", s.id), { status: "accepted", handoffOtp: otp });
-  toast(`Accepted · PIN ${otp}`);
+  if (demoMode) { s.status = "accepted"; renderAll(); return toast("Accepted"); }
+  await newCode(db, s.id);
+  await updateDoc(doc(db, "exchanges", s.id), { status: "accepted", handoffOtp: null });
+  toast("Accepted. Open Chat & Handover to see your code.");
 }
 
 async function declineSwap(s) {
@@ -1134,39 +1150,10 @@ function openExchangeChat(s) {
   $("#chatTitle").textContent = s.title;
   $("#chatMeta").textContent = `Owner: ${s.ownerName} · Requester: ${s.requestedByName || "—"} · Status: ${s.status}`;
 
-  const otpBox = $("#otpBox");
-  const isOwner = user.uid === s.ownerId;
-  if (s.status === "accepted") {
-    otpBox.hidden = false;
-    otpBox.replaceChildren();
-    if (isOwner) {
-      otpBox.append(
-        el("strong", "", `Handover PIN: ${s.handoffOtp}`),
-        el("div", "meta", "Share this PIN with your partner when handing over the book.")
-      );
-    } else {
-      otpBox.append(el("strong", "", "Confirm handover with owner's 4-digit PIN"));
-      const f = el("form", "inline-form row-gap");
-      const inp = el("input");
-      inp.placeholder = "4-digit PIN";
-      inp.maxLength = 4;
-      inp.required = true;
-      const btn = el("button", "btn sm", "Confirm");
-      f.append(inp, btn);
-      f.onsubmit = async e => {
-        e.preventDefault();
-        if (inp.value.trim() !== s.handoffOtp) return toast("Incorrect PIN");
-        await completeExchangeHandoff(s);
-        $("#chatDlg").close();
-      };
-      otpBox.append(f);
-    }
-  } else if (["swapped", "Exchanged"].includes(s.status)) {
-    otpBox.hidden = false;
-    otpBox.textContent = "Exchanged — handover completed.";
-  } else {
-    otpBox.hidden = true;
-  }
+  renderHandoff($("#otpBox"), db, s, user.uid === s.ownerId, async code => {
+    try { await completeExchangeHandoff(s, code); $("#chatDlg").close(); }
+    catch { toast("Wrong code, or not allowed."); }
+  });
 
   if (chatUnsub) { chatUnsub(); chatUnsub = null; }
   if (demoMode) {
@@ -1239,7 +1226,7 @@ $("#chatClose").onclick = () => {
   $("#chatDlg").close();
 };
 
-async function completeExchangeHandoff(s) {
+async function completeExchangeHandoff(s, code) {
   if (!demoMode) {
     const m = await live();
     if (m) await m.clearLive(db, s.id, [s.ownerId, s.requestedBy]);
@@ -1251,11 +1238,8 @@ async function completeExchangeHandoff(s) {
     openRatingModal(s);
     return toast("Exchanged!");
   }
-  await runTransaction(db, async tx => {
-    tx.update(doc(db, "exchanges", s.id), { status: "Exchanged", completedAt: serverTimestamp() });
-    tx.update(doc(db, "users", s.ownerId), { exchangesCompleted: increment(1) });
-    tx.update(doc(db, "users", user.uid), { exchangesCompleted: increment(1) });
-  });
+  await updateDoc(doc(db, "exchanges", s.id), { status: s.listingType === "Lend" ? "Lent" : "Exchanged", completedAt: serverTimestamp(), code });
+  await updateDoc(doc(db, "users", user.uid), { exchangesCompleted: increment(1) }).catch(() => {});
   toast("Exchanged!");
   openRatingModal(s);
 }

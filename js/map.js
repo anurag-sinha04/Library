@@ -136,7 +136,8 @@ export function renderExplorerMap(swaps, userCoords, onSelectSwap) {
   for (const s of swaps) {
     if (typeof s.lat !== "number" || typeof s.lng !== "number") continue;
     bounds.push([s.lat, s.lng]);
-    const marker = window.L.marker([s.lat, s.lng]).addTo(explorerLayer);
+    const color = { Lend: "#2563eb", "Give Away": "#d97706" }[s.listingType] || "#0f766e";
+    const marker = window.L.circleMarker([s.lat, s.lng], { radius: 11, color, fillColor: color, fillOpacity: 0.85 }).addTo(explorerLayer);
     const wrap = document.createElement("div");
     const title = document.createElement("strong");
     title.textContent = s.title;
