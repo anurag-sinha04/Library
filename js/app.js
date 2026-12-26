@@ -5,7 +5,7 @@ import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, delet
 import { firebaseConfig, configured } from "./firebase-config.js";
 import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDaysIso, haversineKm, compressImageFile, mapsUrl, PHONE_RE } from "./utils.js";
 import { openReader, initReaderControls } from "./reader.js";
-import { findScan } from "./scan.js";
+import { downloadOriginal } from "./scan.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
 import { CATALOG, searchGutenberg } from "./catalog.js";
 
@@ -398,11 +398,8 @@ async function resolvePdfDataUrl(b) {
 window.__osResolvePdf = resolvePdfDataUrl;
 
 async function downloadBook(b) {
-  if (b.preinstalled && b.sourceUrl) {
-    const w = window.open("about:blank", "_blank");
-    const id = await findScan(b);
-    const url = id ? `https://archive.org/download/${id}/${id}.pdf` : b.sourceUrl;
-    if (w) { w.opener = null; w.location.href = url; } else window.location.href = url;
+  if (!b.pdfUrl && !b.pdfDataUrl && (b.preinstalled || String(b.id).startsWith("starter-"))) {
+    if (!(await downloadOriginal(b))) toast("No original PDF found for this book.");
     return;
   }
   const filename = (b.title || "book").replace(/[^a-z0-9_\- ]/gi, "").trim() || "book";

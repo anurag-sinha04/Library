@@ -1,6 +1,6 @@
 // Built-in E-Reader, Native PDF Renderer, PDF Download, Audiobook TTS & AI Reading Companion
 import { $, toast, analyzeChapterText } from "./utils.js";
-import { findScan, showScan } from "./scan.js";
+import { findScan, showScan, progress, fullScreenButton } from "./scan.js";
 
 const SIZES = ["sz-sm", "sz-md", "sz-lg", "sz-xl"];
 const PDF_SCALES = [1.0, 1.35, 1.7, 2.1];
@@ -106,8 +106,9 @@ function stopSpeech() {
 export async function openReader(book, savedPct = 0, saveCallback = null) {
   stopSpeech();
   if (!book.pdfUrl && !book.pdfDataUrl && !book.digitalTextOnly && (book.preinstalled || String(book.id).startsWith("starter-"))) {
-    toast("Opening scanned edition...");
+    const bar = progress("Opening book...");
     const scan = await findScan(book);
+    bar.done();
     if (scan) return showScan(book, scan);
     toast("No scan found, opening the text version.");
   }
@@ -214,6 +215,7 @@ export function initReaderControls() {
     localStorage.setItem(`libroloop_offline_${currentBook.id}`, chapters.join("\n"));
     toast("Saved for offline reading");
   };
+  $("#rdrClose").before(fullScreenButton($("#readerDlg"), page));
   $("#rdrClose").onclick = () => {
     stopSpeech();
     $("#readerDlg").close();
