@@ -1,6 +1,7 @@
 // Finds a real scanned edition (page images / PDF) of a public-domain book on the Internet Archive.
 const memo = new Map();
 export function findScan(book) {
+  if (book.scanId) return Promise.resolve(book.scanId);
   if (!memo.has(book.id)) memo.set(book.id, lookup(book).catch(() => { memo.delete(book.id); return ""; }));
   return memo.get(book.id);
 }
@@ -87,7 +88,7 @@ export function showScan(book, id) {
   frame.title = book.title; frame.allowFullscreen = true;
   frame.style.cssText = "width:100%;height:70vh;border:0;margin-top:.6rem";
   const bar = document.createElement("div"); bar.className = "row-gap";
-  bar.append(button("Close", () => d.close()), fullScreenButton(d, frame), button("Download PDF", () => downloadOriginal(book)));
+  bar.append(button("Close", () => d.close()), button("Download PDF", () => downloadOriginal(book)));
   d.append(bar, title, frame);
   d.onclose = () => d.remove();
   document.body.append(d);

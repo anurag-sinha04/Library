@@ -4,8 +4,7 @@ import { el, toast, clean } from "./utils.js";
 
 export function openClub(db, user, name, club) {
   const isOwner = club.createdBy === user.uid, path = ["clubs", club.id];
-  const d = el("dialog", "wide-dlg"), tabs = el("div", "chip-row"), view = el("div", "stack"), form = el("form", "inline-form");
-  view.style.cssText = "max-height:48vh;overflow-y:auto;margin:.6rem 0";
+  const d = el("dialog", "club-dlg"), tabs = el("div", "chip-row club-tabs"), view = el("div", "stack club-view"), form = el("form", "inline-form");
   let stop = null;
   const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
   const safe = p => Promise.resolve(p).catch(() => toast("Not allowed or offline."));
@@ -17,6 +16,9 @@ export function openClub(db, user, name, club) {
     Polls: { col: "polls", fields: ["Question", "Options, separated by commas"] },
     Events: { col: "events", fields: ["Event name", "Date, time and place"] },
     Resources: { col: "resources", fields: ["Title", "https:// link"] },
+    "Share a book": { col: "books", fields: ["Book title", "Author, condition, pickup place"] },
+    Records: { col: "records" },
+    Progress: { col: "progress", fields: ["Book you are reading", "Percent done, 0 to 100"] },
     Members: { col: "people" }
   };
 
@@ -25,7 +27,7 @@ export function openClub(db, user, name, club) {
     const t = TABS[label];
     view.textContent = "Loading..."; form.replaceChildren();
     const ref = collection(db, ...path, t.col);
-    stop = onSnapshot(t.fields ? query(ref, orderBy("createdAt"), limitToLast(100)) : ref, snap => {
+    stop = onSnapshot(t.fields || label === "Records" ? query(ref, orderBy("createdAt"), limitToLast(100)) : ref, snap => {
       view.replaceChildren(...(snap.empty ? [el("div", "empty", "Nothing here yet.")] : snap.docs.map(s => item(label, t, s.id, s.data()))));
       if (label === "Chat") view.scrollTop = view.scrollHeight;
     }, () => { view.textContent = "Could not load. Join the club and publish the new rules."; });
@@ -42,10 +44,18 @@ export function openClub(db, user, name, club) {
       if (label === "Polls" && data.options.length < 2) return toast("Add at least 2 options.");
       if (label === "Resources" && !extra.startsWith("https://")) return toast("Link must start with https://");
       if (data.options) data.votes = {};
+      if (label === "Share a book") { data.holder = ""; data.holderName = ""; }
+      if (label === "Progress") {
+        const pct = Number(extra);
+        if (!(pct >= 0 && pct <= 100)) return toast("Enter a number from 0 to 100.");
+      }
       form.reset();
-      await safe(addDoc(ref, data));
+      await safe(label === "Progress" ? setDoc(doc(ref, user.uid), data) : addDoc(ref, data));
+      if (label === "Share a book") await log(`shared "${text}"`);
     };
   }
+
+  const log = text => safe(addDoc(collection(db, ...path, "records"), { text, by: user.uid, name: clean(name, 40), createdAt: serverTimestamp() }));
 
   function item(label, t, id, x) {
     const box = el("div", "mini-item"), main = el("div");
@@ -59,6 +69,23 @@ export function openClub(db, user, name, club) {
       return box;
     }
     main.append(el("div", "meta", x.name), el("strong", "", x.text));
+    if (label === "Records") main.append(el("div", "meta", x.createdAt?.toDate().toLocaleString() || "Just now"));
+    if (label === "Progress") {
+      const track = el("div", "progress-track"), fill = el("div", "progress-fill");
+      fill.style.width = Number(x.extra) + "%"; track.append(fill);
+      main.append(el("div", "", x.extra + "% done"), track);
+    }
+    if (label === "Share a book") {
+      main.append(el("div", "", x.extra), el("div", "meta", x.holder ? `Borrowed by ${x.holderName}` : "Available"));
+      const move = async (holder, holderName, word) => {
+        try {
+          await updateDoc(doc(db, ...path, "books", id), { holder, holderName });
+          await log(`${word} "${x.text}"`);
+        } catch { toast("Could not update. Someone may have taken it."); }
+      };
+      if (!x.holder && x.by !== user.uid) main.append(button("Borrow", () => move(user.uid, clean(name, 40), "borrowed")));
+      if (x.holder && (x.holder === user.uid || x.by === user.uid)) main.append(button("Mark returned", () => move("", "", "marked returned")));
+    }
     if (label === "Events") main.append(el("div", "", x.extra));
     if (label === "Resources" && x.extra.startsWith("https://")) {
       const a = el("a", "", x.extra); a.href = x.extra; a.target = "_blank"; a.rel = "noopener"; a.style.display = "block"; main.append(a);
@@ -71,7 +98,7 @@ export function openClub(db, user, name, club) {
       main.append(row);
     }
     box.append(main);
-    if (x.by === user.uid || isOwner) box.append(button("Delete", () => safe(deleteDoc(doc(db, ...path, t.col, id))), "btn warn sm"));
+    if (label !== "Records" && (x.by === user.uid || isOwner)) box.append(button("Delete", () => safe(deleteDoc(doc(db, ...path, t.col, id))), "btn warn sm"));
     return box;
   }
 

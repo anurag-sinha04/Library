@@ -6,6 +6,7 @@ import { firebaseConfig, configured } from "./firebase-config.js";
 import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDaysIso, haversineKm, compressImageFile, mapsUrl, PHONE_RE } from "./utils.js";
 import { openReader, initReaderControls } from "./reader.js";
 import { openClub } from "./club.js";
+import "./ui.js";
 import { initDiscover } from "./discover.js";
 import { downloadOriginal } from "./scan.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";

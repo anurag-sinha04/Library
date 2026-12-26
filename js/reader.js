@@ -215,7 +215,6 @@ export function initReaderControls() {
     localStorage.setItem(`libroloop_offline_${currentBook.id}`, chapters.join("\n"));
     toast("Saved for offline reading");
   };
-  $("#rdrClose").before(fullScreenButton($("#readerDlg"), page));
   $("#rdrClose").onclick = () => {
     stopSpeech();
     $("#readerDlg").close();

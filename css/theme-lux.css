@@ -243,3 +243,41 @@ dialog::backdrop {
   color: #ffffff !important;
   border: 0 !important;
 }
+#verifyBadgeBtn { display: none !important; }
+.card { content-visibility: auto; contain-intrinsic-size: auto 320px; }
+
+/* Bigger layout, popups and controls */
+html { font-size: 17px; }
+main { max-width: 1500px !important; }
+.btn, .chip { min-height: 46px; font-size: 1rem; padding-inline: 1.1rem; }
+.btn.sm { min-height: 42px; font-size: .95rem; }
+dialog, dialog.wide-dlg, dialog.reader-dlg { width: min(1100px, 96vw); max-width: 96vw; max-height: 94dvh; }
+dialog.max { width: 100vw !important; max-width: 100vw !important; height: 100dvh; max-height: 100dvh !important; margin: 0 !important; border-radius: 0 !important; }
+.max-btn { float: right; width: 46px; height: 46px; margin-left: 8px; font-size: 1.4rem; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.reader-dlg iframe { height: 76dvh !important; }
+dialog.max .reader-page { max-height: 70dvh; }
+dialog.max.reader-dlg iframe { height: 82dvh !important; }
+dialog.club-dlg[open] { display: flex; flex-direction: column; height: 92dvh; }
+dialog.club-dlg.max[open] { height: 100dvh; }
+.club-view { flex: 1; min-height: 0; overflow-y: auto; margin: .6rem 0; align-content: start; }
+.club-tabs { flex-wrap: nowrap; overflow-x: auto; flex-shrink: 0; }
+.club-tabs .chip { white-space: nowrap; }
+
+/* Tablet */
+@media (max-width: 900px) {
+  .reader-layout, .admin-cols { grid-template-columns: 1fr !important; }
+}
+/* Phone */
+@media (max-width: 600px) {
+  html { font-size: 16px; }
+  main { padding-inline: .7rem !important; }
+  header { flex-wrap: wrap; }
+  dialog, dialog.wide-dlg, dialog.reader-dlg, dialog.club-dlg[open] { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  .grid, .grid.compact { grid-template-columns: 1fr; }
+  input, select, textarea { font-size: 16px; }
+  .bar > *, .club-dlg .inline-form > * { flex: 1 1 100%; width: 100% !important; }
+  .max-btn { display: none; }
+}
+/* Very small phones and landscape */
+@media (max-width: 360px) { .btn, .chip { padding-inline: .7rem; } }
+@media (max-height: 500px) and (orientation: landscape) { dialog.club-dlg[open] { overflow: auto; display: block; } }
