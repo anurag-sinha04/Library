@@ -1,0 +1,91 @@
+// Club hub: chat, announcements, polls, events (RSVP), resources and members.
+import { collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limitToLast, serverTimestamp, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { el, toast, clean } from "./utils.js";
+
+export function openClub(db, user, name, club) {
+  const isOwner = club.createdBy === user.uid, path = ["clubs", club.id];
+  const d = el("dialog", "wide-dlg"), tabs = el("div", "chip-row"), view = el("div", "stack"), form = el("form", "inline-form");
+  view.style.cssText = "max-height:48vh;overflow-y:auto;margin:.6rem 0";
+  let stop = null;
+  const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
+  const safe = p => Promise.resolve(p).catch(() => toast("Not allowed or offline."));
+  setDoc(doc(db, ...path, "people", user.uid), { name: clean(name, 40) }).catch(() => {});
+
+  const TABS = {
+    Chat: { col: "chat", fields: ["Message"] },
+    News: { col: "news", fields: ["Announcement"], ownerOnly: true },
+    Polls: { col: "polls", fields: ["Question", "Options, separated by commas"] },
+    Events: { col: "events", fields: ["Event name", "Date, time and place"] },
+    Resources: { col: "resources", fields: ["Title", "https:// link"] },
+    Members: { col: "people" }
+  };
+
+  function show(label) {
+    if (stop) stop();
+    const t = TABS[label];
+    view.textContent = "Loading..."; form.replaceChildren();
+    const ref = collection(db, ...path, t.col);
+    stop = onSnapshot(t.fields ? query(ref, orderBy("createdAt"), limitToLast(100)) : ref, snap => {
+      view.replaceChildren(...(snap.empty ? [el("div", "empty", "Nothing here yet.")] : snap.docs.map(s => item(label, t, s.id, s.data()))));
+      if (label === "Chat") view.scrollTop = view.scrollHeight;
+    }, () => { view.textContent = "Could not load. Join the club and publish the new rules."; });
+    if (!t.fields || (t.ownerOnly && !isOwner)) return;
+    const inputs = t.fields.map(f => { const i = el("input"); i.placeholder = f; i.required = true; i.maxLength = 300; return i; });
+    form.append(...inputs, el("button", "btn sm", "Post"));
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const [text, extra = ""] = inputs.map(i => clean(i.value, 300));
+      if (!text) return;
+      const data = { text, extra, by: user.uid, name: clean(name, 40), createdAt: serverTimestamp() };
+      if (label === "Polls") data.options = extra.split(",").map(x => x.trim()).filter(Boolean).slice(0, 6);
+      if (label === "Events") data.options = ["Going", "Maybe", "Can't go"];
+      if (label === "Polls" && data.options.length < 2) return toast("Add at least 2 options.");
+      if (label === "Resources" && !extra.startsWith("https://")) return toast("Link must start with https://");
+      if (data.options) data.votes = {};
+      form.reset();
+      await safe(addDoc(ref, data));
+    };
+  }
+
+  function item(label, t, id, x) {
+    const box = el("div", "mini-item"), main = el("div");
+    if (label === "Members") {
+      main.append(el("strong", "", x.name + (id === club.createdBy ? " (owner)" : "")));
+      box.append(main);
+      if (isOwner && id !== user.uid) box.append(button("Remove", async () => {
+        await safe(updateDoc(doc(db, ...path), { members: arrayRemove(id) }));
+        await safe(deleteDoc(doc(db, ...path, "people", id)));
+      }, "btn warn sm"));
+      return box;
+    }
+    main.append(el("div", "meta", x.name), el("strong", "", x.text));
+    if (label === "Events") main.append(el("div", "", x.extra));
+    if (label === "Resources" && x.extra.startsWith("https://")) {
+      const a = el("a", "", x.extra); a.href = x.extra; a.target = "_blank"; a.rel = "noopener"; a.style.display = "block"; main.append(a);
+    }
+    if (x.options) {
+      const row = el("div", "row-gap"), votes = Object.values(x.votes || {});
+      x.options.forEach((o, i) => row.append(button(`${o} · ${votes.filter(v => v === i).length}`,
+        () => safe(updateDoc(doc(db, ...path, t.col, id), { [`votes.${user.uid}`]: i })),
+        x.votes?.[user.uid] === i ? "btn sm" : "btn alt sm")));
+      main.append(row);
+    }
+    box.append(main);
+    if (x.by === user.uid || isOwner) box.append(button("Delete", () => safe(deleteDoc(doc(db, ...path, t.col, id))), "btn warn sm"));
+    return box;
+  }
+
+  for (const label of Object.keys(TABS)) tabs.append(button(label, () => show(label), "chip"));
+  const top = el("div", "row-gap");
+  top.append(el("h3", "", club.name), button("Close", () => d.close()));
+  if (!isOwner) top.append(button("Leave club", async () => {
+    await safe(deleteDoc(doc(db, ...path, "people", user.uid)));
+    await safe(updateDoc(doc(db, ...path), { members: arrayRemove(user.uid) }));
+    d.close();
+  }, "btn warn sm"));
+  d.append(top, tabs, view, form);
+  d.onclose = () => { if (stop) stop(); d.remove(); };
+  document.body.append(d);
+  d.showModal();
+  show("Chat");
+}

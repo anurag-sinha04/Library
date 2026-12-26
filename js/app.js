@@ -5,6 +5,8 @@ import { getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, delet
 import { firebaseConfig, configured } from "./firebase-config.js";
 import { $, el, toast, clean, safeImgUrl, colorFor, generateOtp, daysLeft, addDaysIso, haversineKm, compressImageFile, mapsUrl, PHONE_RE } from "./utils.js";
 import { openReader, initReaderControls } from "./reader.js";
+import { openClub } from "./club.js";
+import { initDiscover } from "./discover.js";
 import { downloadOriginal } from "./scan.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
 import { CATALOG, searchGutenberg } from "./catalog.js";
@@ -606,46 +608,7 @@ if ($("#quickFilterChips")) {
   });
 }
 
-// ---------- Browse all of Project Gutenberg (public domain) ----------
-const pg = { q: null, next: "", busy: false, timer: null };
-const pgPanel = el("section", "pg-panel");
-const pgHead = el("h2", "", "More free books: Project Gutenberg");
-const pgNote = el("div", "meta", "Tens of thousands of public-domain books. Type in the search box above to search them all.");
-const pgGrid = el("div", "grid");
-const pgMore = el("button", "btn alt", "Load more");
-pgMore.type = "button";
-pgMore.hidden = true;
-pgPanel.append(pgHead, pgNote, pgGrid, pgMore);
-$("#bookGrid").after(pgPanel);
-
-async function pgLoad(reset) {
-  if (pg.busy) return;
-  const q = $("#q").value.trim();
-  if (reset) { pg.q = q; pg.next = ""; pgGrid.replaceChildren(); }
-  pg.busy = true; pgMore.hidden = true;
-  pgNote.textContent = "Loading from Project Gutenberg...";
-  try {
-    const r = await searchGutenberg(pg.q, pg.next);
-    pg.next = r.next;
-    pgGrid.append(...r.books.map(bookCard));
-    pgNote.textContent = (pg.q
-      ? `${r.count.toLocaleString()} matches for "${pg.q}" on ${r.source}.`
-      : "Popular public-domain books. Search above to find any title or author.") +
-      "";
-    pgMore.hidden = !pg.next;
-  } catch (err) {
-    console.error("Public-domain search failed:", err);
-    pgNote.textContent = "Could not load free books (" + (err && err.message ? err.message : "network error") + "). Check your connection and press Load more to retry.";
-    pgMore.hidden = false;
-  }
-  pg.busy = false;
-}
-pgMore.onclick = () => pgLoad(false);
-$("#q").addEventListener("input", () => {
-  clearTimeout(pg.timer);
-  pg.timer = setTimeout(() => { if ($("#q").value.trim() !== pg.q) pgLoad(true); }, 600);
-});
-pgLoad(true);
+initDiscover($("#bookGrid"), $("#q"));
 
 $("#q").oninput = renderBooks;
 $("#genre").onchange = renderBooks;
@@ -1366,6 +1329,9 @@ function renderClubs() {
           row.append(jBtn);
         } else {
           row.append(el("span", "tag ok", "Joined"));
+          const open = el("button", "btn sm", "Open club");
+          open.onclick = () => demoMode ? toast("Sign-in with Firebase is needed for club features.") : openClub(db, user, profile?.handle || profile?.name || "Member", c);
+          row.append(open);
         }
         body.append(row);
         card.append(cv, body);
