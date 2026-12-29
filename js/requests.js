@@ -43,9 +43,10 @@ export async function withdraw(db, uid, s) {
   await deleteDoc(doc(db, "exchanges", s.id, "requests", uid));
 }
 
-export async function showRequests(db, s, accept) {
-  const list = el("div", "stack", "Loading...");
+export async function showRequests(db, s, accept, opened) {
+  const list = el("div", "stack", "Loading..."), err = el("div", "err");
   const d = popup(`Requests for “${s.title}”`, list);
+  list.before(err);
   try {
     const snap = await getDocs(collection(db, "exchanges", s.id, "requests"));
     const rows = await Promise.all(snap.docs.filter(x => (s.requesterIds || []).includes(x.id)).map(async x => {
@@ -57,7 +58,16 @@ export async function showRequests(db, s, accept) {
       if (r.offer) info.append(el("div", "", `Offers: ${r.offer} (${r.offerCondition})`));
       if (r.message) info.append(el("div", "", r.message));
       act.append(button("Book reviews", () => showReviewer(db, x.id, p.name || r.name)),
-        button("Accept", async () => { try { await accept(s, { uid: x.id, name: r.name }); d.close(); } catch { toast("Could not accept."); } }, "btn sm"),
+        button("Accept", async e => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = "Accepting..."; err.textContent = "";
+          try { await accept(s, { uid: x.id, name: r.name }); d.close(); opened(s.id); }
+          catch (ex) {
+            console.error(ex); b.disabled = false; b.textContent = "Accept";
+            err.textContent = ex.code === "permission-denied"
+              ? "Firebase blocked this. Publish the new firestore.rules, then try again."
+              : `Could not accept: ${ex.code || ex.message}`;
+          }
+        }, "btn sm"),
         button("Decline", async () => { try { await withdraw(db, x.id, s); item.remove(); } catch { toast("Could not decline."); } }));
       item.append(info, act);
       return item;

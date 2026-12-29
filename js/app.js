@@ -1431,7 +1431,7 @@ async function relistSwap(s) {
 
 function ownerActions() {
   return {
-    requests: s => showRequests(db, s, acceptSwap), relist: relistSwap, remove: deleteSwap, chat: openExchangeChat,
+    requests: s => showRequests(db, s, acceptSwap, id => { const x = swaps.find(w => w.id === id); if (x) openExchangeChat(x); }), relist: relistSwap, remove: deleteSwap, chat: openExchangeChat,
     save: async (s, patch) => {
       if (demoMode) { Object.assign(s, patch); return renderAll(); }
       await updateDoc(doc(db, "exchanges", s.id), patch);
