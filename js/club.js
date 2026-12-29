@@ -4,7 +4,7 @@ import { el, toast, clean } from "./utils.js";
 
 export function openClub(db, user, name, club) {
   const isOwner = club.createdBy === user.uid, path = ["clubs", club.id];
-  const d = el("dialog", "club-dlg"), tabs = el("div", "chip-row club-tabs"), view = el("div", "stack club-view"), form = el("form", "inline-form");
+  const d = el("dialog", "club-dlg"), tabs = el("div", "club-nav"), view = el("div", "stack club-view"), form = el("form", "inline-form");
   let stop = null;
   const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
   const safe = p => Promise.resolve(p).catch(() => toast("Not allowed or offline."));
@@ -102,7 +102,18 @@ export function openClub(db, user, name, club) {
     return box;
   }
 
-  for (const label of Object.keys(TABS)) tabs.append(button(label, () => show(label), "chip"));
+  const GROUPS = { Talk: ["Chat", "News", "Polls"], Plan: ["Events", "Progress", "Resources"], Manage: ["Share a book", "Records", "Members"] };
+  for (const [group, labels] of Object.entries(GROUPS)) {
+    const row = el("div", "chip-row club-tabs");
+    row.append(el("strong", "club-group", group), ...labels.map(label => {
+      const chip = button(label, () => {
+        tabs.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c === chip));
+        show(label);
+      }, label === "Chat" ? "chip active" : "chip");
+      return chip;
+    }));
+    tabs.append(row);
+  }
   const top = el("div", "row-gap");
   top.append(el("h3", "", club.name), button("Close", () => d.close()));
   if (!isOwner) top.append(button("Leave club", async () => {

@@ -9,6 +9,7 @@ import { openClub } from "./club.js";
 import { newCode, renderHandoff } from "./handoff.js";
 import { showReviewer } from "./reviews.js";
 import "./ui.js";
+import "./course.js";
 import { initDiscover } from "./discover.js";
 import { downloadOriginal } from "./scan.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
@@ -231,8 +232,10 @@ function startFirebase() {
   }, () => { books = [...CATALOG]; renderAll(); toast("Could not load shared books"); });
 
   onSnapshot(query(collection(db, "exchanges"), orderBy("createdAt", "desc")), s => {
+    const before = new Map(swaps.map(x => [x.id, x.status]));
     swaps = s.docs.map(d => ({ id: d.id, ...d.data() }));
     renderAll();
+    syncHandover(before);
   }, () => toast("Could not load exchanges"));
 
   onSnapshot(query(collection(db, "clubs"), orderBy("createdAt", "desc")), s => {
@@ -289,6 +292,23 @@ function startFirebase() {
       renderAll();
     }
   });
+}
+
+// Open or refresh the handover window the moment an exchange changes status.
+function syncHandover(before) {
+  if (!user) return;
+  const dlg = $("#chatDlg");
+  for (const s of swaps) {
+    const old = before.get(s.id);
+    if (!old || old === s.status) continue;
+    const mine = s.ownerId === user.uid || s.requestedBy === user.uid;
+    const viewing = dlg.open && activeChatSwap?.id === s.id;
+    if (viewing && mine) openExchangeChat(s);
+    else if (mine && s.status === "accepted") {
+      toast(`Exchange accepted: ${s.title}`);
+      if (!document.querySelector("dialog[open]")) openExchangeChat(s);
+    }
+  }
 }
 
 function updateHeaderBadges() {
@@ -1017,7 +1037,7 @@ function getFilteredSwaps() {
 function renderSwaps() {
   const list = getFilteredSwaps();
   $("#swapGrid").replaceChildren(
-    ...(list.length ? list.map(s => swapCard(s, false)) : [el("div", "empty", "No exchange books found.")])
+    ...(list.length ? list.map(s => swapCard(s, Boolean(user && s.ownerId === user.uid))) : [el("div", "empty", "No exchange books found.")])
   );
   if (mapViewOpen && $("#exchangeMap").offsetParent) renderExplorerMap(list, userCoords, openExchangeDetail);
 }
@@ -1086,7 +1106,7 @@ async function requestSwap(s) {
     status: "requested",
     requestedBy: user.uid,
     requestedByName: clean(profile?.name || user.displayName || "Reader", 60),
-    requestedByEmail: user.email || ""
+    requestedByEmail: ""
   };
   if (demoMode) {
     Object.assign(s, patch);

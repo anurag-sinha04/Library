@@ -287,6 +287,9 @@ html { font-size: 16px; }
 main { max-width: 1200px !important; }
 .btn, .chip { min-height: 40px; font-size: .95rem; }
 .btn.sm { min-height: 36px; font-size: .875rem; }
+.progress-track { background: var(--line); }
+.club-group { min-width: 4.5rem; align-self: center; }
+
 /* Exchange: map beside list */
 .x-split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 1rem; align-items: start; }
 .x-split #exchangeMapWrap { position: sticky; top: 80px; margin: 0; }
