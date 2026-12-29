@@ -10,6 +10,8 @@ import { newCode, renderHandoff } from "./handoff.js";
 import { showReviewer } from "./reviews.js";
 import "./ui.js";
 import "./course.js";
+import { renderMine, initOwnerView } from "./owner.js";
+import { askToBorrow, showRequests, withdraw } from "./requests.js";
 import { initDiscover } from "./discover.js";
 import { downloadOriginal } from "./scan.js";
 import { openPickerMap, verifyPinWithGps, getPickedLocation, resetPickedLocation, renderExplorerMap, searchPlace } from "./map.js";
@@ -978,27 +980,21 @@ function swapCard(s, showOwnerTools) {
   const cardMap = mapsUrl(s);
   if (cardMap) row.append(mapAnchor("Map", cardMap));
 
-  if (!mine && s.status === "open") {
+  const asked = user && s.status === "open" && (s.requesterIds || []).includes(user.uid);
+  if (asked) row.append(el("span", "tag am", "Request sent"), button2("Withdraw", () => withdraw(db, user.uid, s).catch(() => toast("Could not withdraw."))));
+  if (!mine && !asked && s.status === "open") {
     const reqBtn = el("button", "btn sm", "Request");
     reqBtn.onclick = () => requestSwap(s);
     row.append(reqBtn);
   }
 
-  if ((mine || isRequester) && ["requested", "accepted", "swapped", "Exchanged", "Lent", "Returned"].includes(s.status)) {
+  if ((mine || isRequester) && ["accepted", "swapped", "Exchanged", "Lent", "Returning", "Returned"].includes(s.status)) {
     const chatBtn = el("button", "btn alt sm", "Chat & Handover");
     chatBtn.onclick = () => openExchangeChat(s);
     row.append(chatBtn);
   }
 
   if (mine && showOwnerTools) {
-    if (s.status === "requested") {
-      body.append(el("div", "meta", `Requested by ${s.requestedByName}`));
-      const acc = el("button", "btn sm", "Accept");
-      const dec = el("button", "btn alt sm", "Decline");
-      acc.onclick = () => acceptSwap(s);
-      dec.onclick = () => declineSwap(s);
-      row.append(acc, dec);
-    }
     const del = el("button", "btn warn sm", "Delete");
     del.onclick = () => deleteSwap(s);
     row.append(del);
@@ -1030,14 +1026,15 @@ function getFilteredSwaps() {
       const d = haversineKm(userCoords.lat, userCoords.lng, s.lat, s.lng);
       matchRad = d != null && d <= radF;
     }
-    return matchText && matchType && matchVer && matchRad;
+    return s.ownerId !== user?.uid && matchText && matchType && matchVer && matchRad;
   });
 }
 
 function renderSwaps() {
+  renderMine($("#myListings"), user ? swaps.filter(s => s.ownerId === user.uid) : [], ownerActions());
   const list = getFilteredSwaps();
   $("#swapGrid").replaceChildren(
-    ...(list.length ? list.map(s => swapCard(s, Boolean(user && s.ownerId === user.uid))) : [el("div", "empty", "No exchange books found.")])
+    ...(list.length ? list.map(s => swapCard(s, false)) : [el("div", "empty", "No exchange books found.")])
   );
   if (mapViewOpen && $("#exchangeMap").offsetParent) renderExplorerMap(list, userCoords, openExchangeDetail);
 }
@@ -1056,6 +1053,7 @@ function renderSwaps() {
     tabs.append(chip);
   }
 }
+initOwnerView();
 $("#xq").oninput = renderSwaps;
 $("#xTypeFilter").onchange = renderSwaps;
 $("#radiusFilter").onchange = renderSwaps;
@@ -1102,32 +1100,13 @@ $("#exchangeDetailClose").onclick = () => $("#exchangeDetailDlg").close();
 
 async function requestSwap(s) {
   if (!user) return openAuth();
-  const patch = {
-    status: "requested",
-    requestedBy: user.uid,
-    requestedByName: clean(profile?.name || user.displayName || "Reader", 60),
-    requestedByEmail: ""
-  };
-  if (demoMode) {
-    Object.assign(s, patch);
-    renderAll();
-    return toast("Request sent");
-  }
-  await updateDoc(doc(db, "exchanges", s.id), patch);
-  toast("Request sent");
+  if (demoMode) return toast("Sign in with Firebase to request books.");
+  askToBorrow(db, user, profile?.name || user.displayName || "Reader", s);
 }
 
-async function acceptSwap(s) {
-  if (demoMode) { s.status = "accepted"; renderAll(); return toast("Accepted"); }
+async function acceptSwap(s, r) {
   await newCode(db, s.id);
-  await updateDoc(doc(db, "exchanges", s.id), { status: "accepted", handoffOtp: null });
-  toast("Accepted. Open Chat & Handover to see your code.");
-}
-
-async function declineSwap(s) {
-  const reset = { status: "open", requestedBy: null, requestedByName: null, requestedByEmail: null, handoffOtp: null };
-  if (demoMode) { Object.assign(s, reset); renderAll(); return; }
-  await updateDoc(doc(db, "exchanges", s.id), reset);
+  await updateDoc(doc(db, "exchanges", s.id), { status: "accepted", requestedBy: r.uid, requestedByName: r.name });
 }
 
 async function deleteSwap(s) {
@@ -1430,9 +1409,9 @@ function renderShelf() {
     : [el("div", "empty", "No borrowed books.")]));
 
   const mine = swaps.filter(s => s.ownerId === user.uid);
-  $("#mySwaps").replaceChildren(...(mine.length ? mine.map(s => swapCard(s, true)) : [el("div", "empty", "No listed books.")]));
+  renderMine($("#mySwaps"), mine, ownerActions());
 
-  const reqs = swaps.filter(s => s.requestedBy === user.uid);
+  const reqs = swaps.filter(s => s.requestedBy === user.uid || (s.requesterIds || []).includes(user.uid));
   $("#myRequests").replaceChildren(...(reqs.length ? reqs.map(s => swapCard(s, false)) : [el("div", "empty", "No requests.")]));
 
   const filter = $("#listStatusFilter").value;
@@ -1442,6 +1421,23 @@ function renderShelf() {
 }
 
 $("#listStatusFilter").onchange = renderShelf;
+
+function button2(label, fn) { const b = el("button", "btn alt sm", label); b.onclick = fn; return b; }
+
+async function relistSwap(s) {
+  await updateDoc(doc(db, "exchanges", s.id), { status: "open", requesterIds: [], requestedBy: null, requestedByName: null })
+    .catch(() => toast("Could not list again."));
+}
+
+function ownerActions() {
+  return {
+    requests: s => showRequests(db, s, acceptSwap), relist: relistSwap, remove: deleteSwap, chat: openExchangeChat,
+    save: async (s, patch) => {
+      if (demoMode) { Object.assign(s, patch); return renderAll(); }
+      await updateDoc(doc(db, "exchanges", s.id), patch);
+    }
+  };
+}
 
 function statTile(val, lbl) {
   const d = el("div", "stat-card");
