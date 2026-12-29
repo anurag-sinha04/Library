@@ -45,7 +45,7 @@ export function renderHandoff(box, db, s, isOwner, confirm) {
     f.onsubmit = e => {
       e.preventDefault();
       const patch = isOwner ? { status: "Returned", condition: sel.value } : { status: "Returning", returnCondition: sel.value };
-      during(e.submitter, () => updateDoc(doc(db, "exchanges", s.id), patch)).then(() => toast("Saved"), () => toast("Could not update."));
+      during(e.submitter, () => updateDoc(doc(db, "exchanges", s.id), patch)).then(() => { toast("Saved"); box.closest("dialog")?.close(); }, () => toast("Could not update."));
     };
     box.append(el("strong", "", isOwner && s.returnCondition ? `Borrower reports: ${s.returnCondition}. Check the book.` : "Condition of the returned book"), f);
   } else box.textContent = `${kind}: ${s.status}`;

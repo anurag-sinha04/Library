@@ -1563,10 +1563,6 @@ $("#bookForm").addEventListener("submit", async e => {
   const status = $("#adminFileStatus");
   let pdfUrl = "";
 
-  const go = e.submitter;
-  if (go?.disabled) return;
-  if (go) { go.disabled = true; go.classList.add("loading"); }
-
   try {
     if (pendingPdfFile) {
       if (demoMode) {
@@ -1617,8 +1613,6 @@ $("#bookForm").addEventListener("submit", async e => {
     console.error(err);
     status.textContent = "";
     toast(err.message || "Could not upload PDF.");
-  } finally {
-    if (go) { go.disabled = false; go.classList.remove("loading"); }
   }
 });
 
