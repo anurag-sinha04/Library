@@ -9,6 +9,7 @@ import { openClub } from "./club.js";
 import { newCode, renderHandoff } from "./handoff.js";
 import { showReviewer } from "./reviews.js";
 import "./ui.js";
+import { during } from "./busy.js";
 import "./course.js";
 import { renderMine, initOwnerView } from "./owner.js";
 import { askToBorrow, showRequests, withdraw } from "./requests.js";
@@ -1026,7 +1027,7 @@ function getFilteredSwaps() {
       const d = haversineKm(userCoords.lat, userCoords.lng, s.lat, s.lng);
       matchRad = d != null && d <= radF;
     }
-    return s.ownerId !== user?.uid && matchText && matchType && matchVer && matchRad;
+    return s.ownerId !== user?.uid && s.status === "open" && matchText && matchType && matchVer && matchRad;
   });
 }
 
@@ -1150,8 +1151,8 @@ function openExchangeChat(s) {
   $("#chatMeta").textContent = `Owner: ${s.ownerName} · Requester: ${s.requestedByName || "—"} · Status: ${s.status}`;
 
   renderHandoff($("#otpBox"), db, s, user.uid === s.ownerId, async code => {
-    try { await completeExchangeHandoff(s, code); $("#chatDlg").close(); }
-    catch { toast("Wrong code, or not allowed."); }
+    await completeExchangeHandoff(s, code);
+    $("#chatDlg").close();
   });
 
   if (chatUnsub) { chatUnsub(); chatUnsub = null; }
@@ -1227,8 +1228,6 @@ $("#chatClose").onclick = () => {
 
 async function completeExchangeHandoff(s, code) {
   if (!demoMode) {
-    const m = await live();
-    if (m) await m.clearLive(db, s.id, [s.ownerId, s.requestedBy]);
   }
   if (demoMode) {
     s.status = "Exchanged";
@@ -1237,9 +1236,13 @@ async function completeExchangeHandoff(s, code) {
     openRatingModal(s);
     return toast("Exchanged!");
   }
-  await updateDoc(doc(db, "exchanges", s.id), { status: s.listingType === "Lend" ? "Lent" : "Exchanged", completedAt: serverTimestamp(), code });
+  // A transaction waits for the server, so a wrong code never shows as success.
+  await runTransaction(db, async tx => {
+    tx.update(doc(db, "exchanges", s.id), { status: s.listingType === "Lend" ? "Lent" : "Exchanged", completedAt: serverTimestamp(), code });
+  });
   await updateDoc(doc(db, "users", user.uid), { exchangesCompleted: increment(1) }).catch(() => {});
-  toast("Exchanged!");
+  live().then(m => m && m.closeLive().then(() => m.clearLive(db, s.id, [s.ownerId, s.requestedBy])));
+  toast("Exchange completed");
   openRatingModal(s);
 }
 
@@ -1560,6 +1563,10 @@ $("#bookForm").addEventListener("submit", async e => {
   const status = $("#adminFileStatus");
   let pdfUrl = "";
 
+  const go = e.submitter;
+  if (go?.disabled) return;
+  if (go) { go.disabled = true; go.classList.add("loading"); }
+
   try {
     if (pendingPdfFile) {
       if (demoMode) {
@@ -1610,6 +1617,8 @@ $("#bookForm").addEventListener("submit", async e => {
     console.error(err);
     status.textContent = "";
     toast(err.message || "Could not upload PDF.");
+  } finally {
+    if (go) { go.disabled = false; go.classList.remove("loading"); }
   }
 });
 

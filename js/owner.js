@@ -1,9 +1,10 @@
 // Owner's view of their own listings: grouped by next step, editable until accepted.
 import { $, el, clean, toast } from "./utils.js";
+import { during } from "./busy.js";
 
 const GROUPS = [["Handover and returns", ["accepted", "Lent", "Returning"]],
-  ["Listed", ["open", "requested"]], ["Completed", ["Exchanged", "Returned", "swapped"]]];
-const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
+  ["Listed", ["open", "requested"]], ["Closed", ["Exchanged", "Returned", "swapped"]]];
+const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = e => during(e.currentTarget, async () => fn(e)); return b; };
 
 export function renderMine(box, list, h) {
   box.className = "stack";
@@ -21,9 +22,14 @@ function row(s, h) {
   const waiting = (s.requesterIds || []).length;
   if (s.status === "open" && waiting) actions.append(button(`View requests (${waiting})`, () => h.requests(s), "btn sm"));
   if (s.status === "Returned") actions.append(button("List again", () => h.relist(s), "btn sm"));
-  if (["open", "requested"].includes(s.status)) actions.append(button("Edit details", () => edit(s, h)));
-  else actions.append(button("Open handover", () => h.chat(s), "btn sm"));
-  if (!["accepted", "Lent", "Returning"].includes(s.status)) actions.append(button("Delete", () => h.remove(s), "btn warn sm"));
+  const closed = ["Exchanged", "Returned", "swapped"].includes(s.status);
+  if (closed) {
+    const when = s.completedAt?.toDate?.().toLocaleDateString();
+    info.append(el("div", "meta", `${s.status === "Returned" ? "Returned by" : "Given to"} ${s.requestedByName || "reader"}${when ? `, ${when}` : ""}`));
+    actions.append(el("span", "tag ok", "Closed"), button("View chat", () => h.chat(s)));
+  } else if (["open", "requested"].includes(s.status)) {
+    actions.append(button("Edit details", () => edit(s, h)), button("Delete", () => h.remove(s), "btn warn sm"));
+  } else actions.append(button("Open handover", () => h.chat(s), "btn sm"));
   item.append(info, actions);
   return item;
 }
@@ -51,14 +57,13 @@ function edit(s, h) {
   const foot = el("div", "row-gap end");
   foot.append(button("Cancel", () => d.close()), el("button", "btn sm", "Save changes"));
   f.append(foot);
-  f.onsubmit = async e => {
-    e.preventDefault();
+  f.onsubmit = e => { e.preventDefault(); during(e.submitter, async () => {
     const patch = {};
     for (const [key, input] of Object.entries(inputs)) patch[key] = clean(input.value, key === "note" ? 250 : 120);
     if (unpin.checked) Object.assign(patch, { lat: null, lng: null, gpsVerified: false });
     try { await h.save(s, patch); d.close(); toast("Changes saved"); }
     catch { toast("Could not save. The request may already be accepted."); }
-  };
+  }); };
   d.onclose = () => d.remove();
   d.append(el("h3", "", "Edit listing"), f);
   document.body.append(d);
