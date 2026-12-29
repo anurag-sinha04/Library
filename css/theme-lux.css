@@ -313,3 +313,4 @@ dialog.edit-dlg { width: min(480px, 96vw); }
 .busy-bar { position: absolute; top: 0; left: 0; width: 40%; height: 6px; background: var(--teal); animation: busy-slide 1.1s ease-in-out infinite; }
 .busy-text { background: #fff; color: var(--ink); padding: .7rem 1.2rem; border-radius: 8px; font-weight: 600; }
 @keyframes busy-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) { .busy-bar { width: 100%; } }

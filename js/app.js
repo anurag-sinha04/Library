@@ -378,6 +378,7 @@ function renderAll() {
   renderSwaps();
   renderClubs();
   renderShelf();
+  renderUploads();
   if (role === "admin") renderAdmin();
 }
 
@@ -1442,6 +1443,16 @@ function ownerActions() {
   };
 }
 
+// "Add book" tab: everything this person has uploaded.
+function renderUploads() {
+  let box = $("#myUploads");
+  if (!box) { box = el("div"); box.id = "myUploads"; $("#contribute").append(box); }
+  const mine = user ? books.filter(b => b.addedBy === user.uid) : [];
+  const grid = el("div", "grid");
+  grid.append(...(mine.length ? mine.map(bookCard) : [el("div", "empty", "You haven't uploaded a book yet. Add one with the form above.")]));
+  box.replaceChildren(el("h2", "", `Books you uploaded (${mine.length})`), grid);
+}
+
 function statTile(val, lbl) {
   const d = el("div", "stat-card");
   d.append(el("div", "stat-val", val), el("div", "stat-lbl", lbl));
@@ -1607,8 +1618,9 @@ $("#bookForm").addEventListener("submit", async e => {
     adminCoverDataUrl = "";
     pendingPdfFile = null;
     status.textContent = "";
-    toast("PDF uploaded");
-    showTab("library");
+    toast("Book added. It is listed below.");
+    renderUploads();
+    $("#myUploads")?.scrollIntoView({ behavior: "smooth" });
   } catch (err) {
     console.error(err);
     status.textContent = "";
