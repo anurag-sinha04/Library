@@ -1,12 +1,14 @@
 // Club hub: chat, announcements, polls, events (RSVP), resources and members.
-import { collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs, query, orderBy, limitToLast, serverTimestamp, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { collection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, limitToLast, serverTimestamp, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { el, toast, clean } from "./utils.js";
 import { makeKey, seal, unseal, isSealed } from "./chatcrypto.js";
 
 export function openClub(db, user, name, club) {
   const isOwner = club.createdBy === user.uid, path = ["clubs", club.id];
   const d = el("dialog", "club-dlg"), tabs = el("div", "club-nav"), view = el("div", "stack club-view"), form = el("form", "inline-form");
-  let stop = null, chatKey = null, turn = 0;
+  let stop = null, turn = 0;
+  // Built into the app, so members never type anything. Hides text in Firebase; not end-to-end encryption.
+  const chatKey = makeKey("openshelf-club-chat", club.id);
   const button = (label, fn, cls = "btn alt sm") => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
   const safe = p => Promise.resolve(p).catch(() => toast("Not allowed or offline."));
   setDoc(doc(db, ...path, "people", user.uid), { name: clean(name, 40) }).catch(() => {});
@@ -28,12 +30,11 @@ export function openClub(db, user, name, club) {
     const t = TABS[label];
     view.textContent = "Loading..."; form.replaceChildren(); form.onsubmit = null;
     const mine = ++turn;
-    if (label === "Chat" && !chatKey) return unlock(mine);
     const ref = collection(db, ...path, t.col);
     stop = onSnapshot(t.fields || label === "Records" ? query(ref, orderBy("createdAt"), limitToLast(100)) : ref, async snap => {
       const rows = await Promise.all(snap.docs.map(async s => {
         const data = s.data();
-        if (label === "Chat" && isSealed(data.text)) data.text = await unseal(chatKey, data.text).catch(() => "Locked: sent with a different password");
+        if (label === "Chat" && isSealed(data.text)) data.text = await unseal(await chatKey, data.text).catch(() => "Cannot read this older message");
         return [s.id, data];
       }));
       if (mine !== turn) return;
@@ -58,38 +59,11 @@ export function openClub(db, user, name, club) {
         const pct = Number(extra);
         if (!(pct >= 0 && pct <= 100)) return toast("Enter a number from 0 to 100.");
       }
-      if (label === "Chat") data.text = await seal(chatKey, text);
+      if (label === "Chat") data.text = await seal(await chatKey, text);
       form.reset();
       await safe(label === "Progress" ? setDoc(doc(ref, user.uid), data) : addDoc(ref, data));
       if (label === "Share a book") await log(`shared "${text}"`);
     };
-  }
-
-  // Chat stays locked until the club password is typed.
-  function unlock(mine) {
-    stop = null;
-    const box = el("form", "f"), input = el("input"), err = el("div", "err");
-    input.type = "password"; input.placeholder = "Club chat password"; input.required = true; input.minLength = 8; input.autocomplete = "off";
-    box.append(el("strong", "", "Messages are encrypted"),
-      el("div", "meta", "Enter the password your club owner shared. The first encrypted message sets it, so the owner should send that one. A forgotten password cannot be recovered."),
-      input, err, el("button", "btn sm", "Unlock chat"));
-    box.onsubmit = async e => {
-      e.preventDefault();
-      err.textContent = "";
-      try {
-        const key = await makeKey(input.value, club.id);
-        const snap = await getDocs(query(collection(db, ...path, "chat"), orderBy("createdAt"), limitToLast(20)));
-        const sealed = snap.docs.map(s => s.data().text).filter(isSealed);
-        if (sealed.length) {
-          const ok = await Promise.any(sealed.map(x => unseal(key, x))).then(() => true, () => false);
-          if (!ok) { err.textContent = "Wrong password."; return; }
-        }
-        if (mine !== turn) return;
-        chatKey = key;
-        show("Chat");
-      } catch { err.textContent = "Could not open chat. Check your connection."; }
-    };
-    view.replaceChildren(box);
   }
 
   const log = text => safe(addDoc(collection(db, ...path, "records"), { text, by: user.uid, name: clean(name, 40), createdAt: serverTimestamp() }));
@@ -159,7 +133,7 @@ export function openClub(db, user, name, club) {
     d.close();
   }, "btn warn sm"));
   d.append(top, tabs, view, form);
-  d.onclose = () => { turn++; chatKey = null; if (stop) stop(); d.remove(); };
+  d.onclose = () => { turn++; if (stop) stop(); d.remove(); };
   document.body.append(d);
   d.showModal();
   show("Chat");
