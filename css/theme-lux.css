@@ -314,3 +314,6 @@ dialog.edit-dlg { width: min(480px, 96vw); }
 .busy-text { background: #fff; color: var(--ink); padding: .7rem 1.2rem; border-radius: 8px; font-weight: 600; }
 @keyframes busy-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 @media (prefers-reduced-motion: reduce) { .busy-bar { width: 100%; } }
+
+.logo { font-size: 1.4rem; gap: .55rem; letter-spacing: -.02em; }
+.logo img { display: block; }
