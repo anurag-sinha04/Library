@@ -11,6 +11,7 @@ import { showReviewer } from "./reviews.js";
 import "./ui.js";
 import { during } from "./busy.js";
 import "./course.js";
+import { showReports } from "./reports.js";
 import { renderMine, initOwnerView } from "./owner.js";
 import { askToBorrow, showRequests, withdraw } from "./requests.js";
 import { initDiscover } from "./discover.js";
@@ -1461,12 +1462,11 @@ function statTile(val, lbl) {
 
 async function reportItem(targetType, targetId, targetTitle) {
   if (!user) return openAuth();
+  if (!demoMode) return showReports(db, user, targetType, targetId, targetTitle);
   const reason = clean(prompt(`Reason for reporting "${targetTitle}":`) || "", 200);
   if (!reason) return;
   const rep = { targetType, targetId, targetTitle, reason, reportedBy: user.uid, status: "open", createdAt: serverTimestamp() };
   if (demoMode) { reports.unshift({ id: "r" + Date.now(), ...rep }); if (role === "admin") renderAdmin(); return toast("Reported"); }
-  await addDoc(collection(db, "reports"), rep);
-  toast("Reported");
 }
 
 // ---------- Book Upload: Cloudinary Original PDF + EPUB/TXT ----------
